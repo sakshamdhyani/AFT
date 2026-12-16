@@ -10,6 +10,8 @@
   "dependencies": {
     "@aft/config": "*",
     "@aft/db": "*",
-    "@aft/shared": "*"
+    "@aft/engine": "*",
+    "@aft/shared": "*",
+    "pg": "^8.23.1"
   }
 }

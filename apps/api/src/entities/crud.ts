@@ -58,18 +58,12 @@ async function checkRefs(deps: AppDeps, def: EntityDef, rec: Record<string, unkn
       'Group',
     );
   }
-  if (def.table === 'offers') {
+  for (const x of def.refs ?? []) {
     await one(
-      'select 1 from affiliate_networks where id = $1 and deleted_at is null',
-      rec.affiliate_network_id,
-      'affiliate_network_id',
-      'Affiliate network',
-    );
-    await one(
-      'select 1 from offers where id = $1 and deleted_at is null',
-      rec.cap_alt_offer_id,
-      'cap_alt_offer_id',
-      'Offer',
+      `select 1 from ${x.table} where id = $1 and deleted_at is null`,
+      rec[x.field],
+      x.field,
+      x.label,
     );
   }
 }
@@ -195,9 +189,10 @@ export function entityRoutes(def: EntityDef): FastifyPluginAsync<{ deps: AppDeps
       },
     );
 
-    r.get(`${base}/:id`, { preValidation: requireAuth, schema: { tags, params: idParam } }, async (req) =>
-      loadEntity(deps, def, req.params.id, requireUser(req)),
-    );
+    r.get(`${base}/:id`, { preValidation: requireAuth, schema: { tags, params: idParam } }, async (req) => {
+      const row = await loadEntity(deps, def, req.params.id, requireUser(req));
+      return def.expand ? { ...row, ...(await def.expand(deps.pool, row)) } : row;
+    });
 
     r.post(
       `${base}`,
@@ -208,6 +203,7 @@ export function entityRoutes(def: EntityDef): FastifyPluginAsync<{ deps: AppDeps
         const data = { ...(req.body as Record<string, unknown>) };
         def.validate?.(data);
         await checkRefs(deps, def, data);
+        await def.prepare?.(deps.pool, data);
         if (hasFolder && data.type === 'local') data.folder = newFolder(def.table);
         const row = await insertEntity(deps, def, { ...data, created_by: user.id });
         await audit(deps, req, { action: 'create', resource: def.resource, resource_id: row.id, after: row });
@@ -225,6 +221,7 @@ export function entityRoutes(def: EntityDef): FastifyPluginAsync<{ deps: AppDeps
         const data = { ...(req.body as Record<string, unknown>) };
         def.validate?.({ ...before, ...data });
         await checkRefs(deps, def, data);
+        await def.prepare?.(deps.pool, data, before);
         if (data.cap_alt_offer_id && data.cap_alt_offer_id === before.id) {
           throw new ValidationError('An offer cannot be its own cap fallback', {
             cap_alt_offer_id: 'Invalid',
@@ -271,6 +268,7 @@ export function entityRoutes(def: EntityDef): FastifyPluginAsync<{ deps: AppDeps
         if (!can(user, 'create', def.section)) throw new ForbiddenError();
         const data = writable(def, src);
         data.name = `${String(src.name).slice(0, 190)} (copy)`;
+        delete data.alias; // a fresh alias is generated
         if (hasFolder && src.folder) {
           data.folder = newFolder(def.table);
           const root = folderRoot(deps, def.table);
@@ -279,7 +277,9 @@ export function entityRoutes(def: EntityDef): FastifyPluginAsync<{ deps: AppDeps
             errorOnExist: false,
           }).catch(() => undefined); // nothing uploaded yet
         }
+        await def.prepare?.(deps.pool, data);
         const row = await insertEntity(deps, def, { ...data, created_by: user.id });
+        await def.afterClone?.(deps.pool, src, row);
         await audit(deps, req, {
           action: 'clone',
           resource: def.resource,

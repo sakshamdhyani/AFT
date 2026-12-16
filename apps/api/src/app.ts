@@ -24,6 +24,7 @@ import { groupsRoutes } from './routes/groups.js';
 import { archiveRoutes } from './routes/archive.js';
 import { catalogueRoutes } from './routes/catalogue.js';
 import { pagesRoutes } from './routes/pages.js';
+import { campaignRoutes } from './routes/campaigns.js';
 import { entityRoutes } from './entities/crud.js';
 import { ENTITIES } from './entities/defs.js';
 
@@ -127,6 +128,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(groupsRoutes, { deps });
         await api.register(archiveRoutes, { deps });
         await api.register(pagesRoutes, { deps });
+        await api.register(campaignRoutes, { deps });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

@@ -1,0 +1,65 @@
+import type pg from 'pg';
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+
+/**
+ * Daily `clicks` partitions (docs/build/02 §6.1): creates today − 1 … today + 7. When rows
+ * for a day already sit in the default partition, they are moved into the new partition.
+ */
+export async function ensureClickPartitions(pool: pg.Pool, now = new Date(), ahead = 7): Promise<string[]> {
+  const created: string[] = [];
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  for (let i = -1; i <= ahead; i++) {
+    const from = addDays(today, i);
+    const name = `clicks_${day(from).replace(/-/g, '_')}`;
+    const exists = await pool.query('select 1 from pg_class where relname = $1', [name]);
+    if (exists.rowCount) continue;
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`create table ${name} (like clicks including defaults)`);
+      await client.query(
+        `with moved as (delete from clicks_default where created_at >= $1 and created_at < $2 returning *) insert into ${name} select * from moved`,
+        [from.toISOString(), addDays(from, 1).toISOString()],
+      );
+      await client.query(
+        `alter table clicks attach partition ${name} for values from ('${from.toISOString()}') to ('${addDays(from, 1).toISOString()}')`,
+      );
+      await client.query('commit');
+      created.push(name);
+    } catch (err) {
+      await client.query('rollback').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  return created;
+}
+
+/** Drops click partitions older than the retention setting; trims short-lived logs. */
+export async function retention(
+  pool: pg.Pool,
+  now = new Date(),
+): Promise<{ dropped: string[]; logs: number }> {
+  const s = await pool.query<{ value: number }>(
+    `select value from settings where key = 'system.stats_retention_days'`,
+  );
+  const days = Number(s.rows[0]?.value ?? 365) || 365;
+  const cutoff = day(addDays(now, -days)).replace(/-/g, '_');
+  const parts = await pool.query<{ name: string }>(
+    `select c.relname as name from pg_inherits i join pg_class c on c.oid = i.inhrelid join pg_class p on p.oid = i.inhparent
+     where p.relname = 'clicks' and c.relname ~ '^clicks_\\d{4}_\\d{2}_\\d{2}$'`,
+  );
+  const dropped: string[] = [];
+  for (const { name } of parts.rows) {
+    if (name.slice(7) < cutoff) {
+      await pool.query(`drop table ${name}`);
+      dropped.push(name);
+    }
+  }
+  const logs = await pool.query(`delete from traffic_log where created_at < now() - interval '2 days'`);
+  await pool.query('delete from traffic_log_watch where until < now()');
+  return { dropped, logs: logs.rowCount ?? 0 };
+}

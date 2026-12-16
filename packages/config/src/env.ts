@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 
 export const envSchema = z.object({
@@ -14,6 +16,8 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   ROUTER_HOST: z.string().default('127.0.0.1'),
   ROUTER_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  /** Public tracker origin for campaign links when no domain is set, e.g. https://track.example.com. */
+  TRACKER_URL: z.string().url().optional(),
   ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
 });
 
@@ -41,4 +45,27 @@ let cached: Env | undefined;
 export function env(): Env {
   cached ??= parseEnv();
   return cached;
+}
+
+/**
+ * Absolute DATA_DIR. A relative value is taken from the repository root (the nearest folder
+ * up from the working directory whose package.json has workspaces), so the api, router and
+ * worker share one folder even though npm starts each in its own app directory.
+ */
+export function resolveDataDir(dir: string = env().DATA_DIR, cwd: string = process.cwd()): string {
+  if (path.isAbsolute(dir)) return dir;
+  let cur = cwd;
+  for (;;) {
+    try {
+      const pkg = JSON.parse(readFileSync(path.join(cur, 'package.json'), 'utf8')) as {
+        workspaces?: unknown;
+      };
+      if (pkg.workspaces) return path.resolve(cur, dir);
+    } catch {
+      // no package.json here
+    }
+    const up = path.dirname(cur);
+    if (up === cur) return path.resolve(cwd, dir);
+    cur = up;
+  }
 }

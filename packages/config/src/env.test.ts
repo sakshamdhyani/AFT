@@ -36,3 +36,13 @@ describe('errors', () => {
     expect(isAppError(new Error('x'))).toBe(false);
   });
 });
+
+describe('resolveDataDir', () => {
+  it('resolves relative paths from the workspace root, not the app folder', async () => {
+    const { resolveDataDir } = await import('./env.js');
+    const path = await import('node:path');
+    const root = path.resolve(import.meta.dirname, '../../..');
+    expect(resolveDataDir('./data', path.join(root, 'apps', 'router'))).toBe(path.join(root, 'data'));
+    expect(resolveDataDir(path.join(root, 'x'), path.join(root, 'apps'))).toBe(path.join(root, 'x'));
+  });
+});

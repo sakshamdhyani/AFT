@@ -4,7 +4,8 @@
   "references": [
     { "path": "../../packages/config" },
     { "path": "../../packages/db" },
-    { "path": "../../packages/shared" }
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/engine" }
   ],
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]

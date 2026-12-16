@@ -12,7 +12,7 @@ import { requireAuth, requireUser } from '../auth/plugin.js';
 import { folderRoot, loadEntity, newFolder } from '../entities/crud.js';
 import { landings, offers, type EntityDef } from '../entities/defs.js';
 import { extractZip, ZIP_LIMITS } from '../entities/zip.js';
-import { getSetting, origin } from './catalogue.js';
+import { getSetting, trackerOrigin } from './catalogue.js';
 import { idParam } from './schemas.js';
 
 interface FileNode {
@@ -120,8 +120,8 @@ export const pagesRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { 
         if (row.type === 'local') {
           if (!row.folder) return { url: null };
           const lp =
-            def.table === 'offers' ? '/offers' : await getSetting(deps, 'main.lander_path', '/lander');
-          return { url: `${origin(req)}${lp}/${row.folder}/` };
+            def.table === 'offers' ? '/offer' : await getSetting(deps, 'main.lander_path', '/lander');
+          return { url: `${trackerOrigin(deps, req)}${lp}/${row.folder}/` };
         }
         return { url: (row.url as string | null) ?? null };
       },
@@ -133,7 +133,7 @@ export const pagesRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { 
     { preValidation: requireAuth, schema: { tags: ['landings'], params: idParam } },
     async (req) => {
       await loadEntity(deps, landings, req.params.id, requireUser(req));
-      return offerLinkSnippets(origin(req));
+      return offerLinkSnippets(trackerOrigin(deps, req));
     },
   );
 };

@@ -27,6 +27,11 @@ export function origin(req: FastifyRequest): string {
   return `${req.protocol}://${req.host}`;
 }
 
+/** Where the click router answers: env TRACKER_URL, else the admin's own host. */
+export function trackerOrigin(deps: AppDeps, req: FastifyRequest): string {
+  return (deps.trackerUrl ?? origin(req)).replace(/\/+$/, '');
+}
+
 /** Templates, metric catalogue, saved grid views, postback URL. */
 export const catalogueRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { deps }) => {
   const r = app.withTypeProvider<ZodTypeProvider>();

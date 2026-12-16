@@ -11,6 +11,8 @@ export interface AppDeps {
   redis: Redis | null;
   /** Root for landers and uploads (env DATA_DIR). */
   dataDir: string;
+  /** Tracker origin used in links when a campaign has no domain (env TRACKER_URL). */
+  trackerUrl?: string;
   /** Light argon2 settings for tests. */
   fastHashing?: boolean;
 }

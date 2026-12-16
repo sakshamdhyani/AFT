@@ -1,30 +1,67 @@
-import { createLogger, env } from '@aft/config';
-import { createPool, createRedis, pingDb, pingRedis } from '@aft/db';
+import path from 'node:path';
+import { createLogger, env, resolveDataDir } from '@aft/config';
+import {
+  createPool,
+  createRedis,
+  ensureClickPartitions,
+  ingestSpill,
+  pingDb,
+  pingRedis,
+  retention,
+} from '@aft/db';
 
 /**
- * Background worker. Phase 0 runs a heartbeat that records `cron:last:heartbeat` in Redis
- * (read later by the Status page). Stream consumers and jobs arrive with their phases
- * (docs/build/09-installer-deployment-ops.md §8).
+ * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
+ * queue into PostgreSQL every second, keeps daily click partitions ahead, trims old data.
  */
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
 const pool = createPool(config.DATABASE_URL, 4);
 const redis = createRedis(config.REDIS_URL);
-redis.on('error', (err) => logger.warn({ err: err.message }, 'redis error'));
+redis.on('error', () => undefined);
+const spillDir = path.join(resolveDataDir(config.DATA_DIR), 'spill');
 
-const HEARTBEAT_MS = 30_000;
+let ingesting = false;
+async function ingestTick() {
+  if (ingesting) return;
+  ingesting = true;
+  try {
+    const r = await ingestSpill(pool, spillDir);
+    if (r.files) logger.info(r, 'clicks ingested');
+  } catch (err) {
+    logger.error({ err }, 'ingest failed');
+  } finally {
+    ingesting = false;
+  }
+}
+
+async function hourly() {
+  try {
+    const created = await ensureClickPartitions(pool);
+    const r = await retention(pool);
+    logger.info({ created, ...r }, 'partitions and retention');
+  } catch (err) {
+    logger.error({ err }, 'partition job failed');
+  }
+}
 
 async function heartbeat() {
   const [db, r] = await Promise.all([pingDb(pool), pingRedis(redis)]);
   if (r) await redis.set('cron:last:heartbeat', new Date().toISOString()).catch(() => {});
-  logger.info({ db, redis: r }, 'heartbeat');
+  logger.debug({ db, redis: r }, 'heartbeat');
 }
 
+await hourly();
 await heartbeat();
-const timer = setInterval(() => void heartbeat(), HEARTBEAT_MS);
+const timers = [
+  setInterval(() => void ingestTick(), 1000),
+  setInterval(() => void hourly(), 3_600_000),
+  setInterval(() => void heartbeat(), 30_000),
+];
 
 const shutdown = async () => {
-  clearInterval(timer);
+  timers.forEach(clearInterval);
+  while (ingesting) await new Promise((r) => setTimeout(r, 50));
   await pool.end();
   redis.disconnect();
   process.exit(0);

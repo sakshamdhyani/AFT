@@ -1,0 +1,261 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import {
+  applyEvents,
+  createPool,
+  ensureClickPartitions,
+  migrate,
+  resetSchema,
+  seed,
+  type RouterEvent,
+} from '@aft/db';
+import { MemoryStore } from '@aft/engine';
+import { buildRouter } from './app.js';
+import { RouterConfig } from './config.js';
+
+/** End to end: DB config → router → events → worker ingest → clicks + rollups. */
+const url = process.env.TEST_DATABASE_URL;
+
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1';
+
+describe.skipIf(!url)('click router (integration)', () => {
+  let pool: pg.Pool;
+  let app: FastifyInstance;
+  let cfg: RouterConfig;
+  const events: RouterEvent[] = [];
+  const ids: Record<string, string> = {};
+  const one = async (sql: string, params: unknown[] = []) =>
+    String((await pool.query(sql, params)).rows[0]?.id);
+
+  const click = (p: string, headers: Record<string, string> = {}) =>
+    app.inject({ method: 'GET', url: p, headers: { host: 'localhost', 'user-agent': IPHONE, ...headers } });
+
+  const drain = async () => {
+    const batch = events.splice(0);
+    return applyEvents(pool, batch);
+  };
+
+  beforeAll(async () => {
+    pool = createPool(url!, 4);
+    await resetSchema(pool);
+    await migrate(pool);
+    await seed(pool);
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'aft-router-'));
+    mkdirSync(path.join(dataDir, 'landers', 'l_0123456789ab', 'css'), { recursive: true });
+    writeFileSync(
+      path.join(dataDir, 'landers', 'l_0123456789ab', 'index.html'),
+      '<html><head><title>LP</title></head><body><h1>Hi from {country}</h1><a id="go" href="{offer}">Go</a><p>{offer_name}</p></body></html>',
+    );
+    writeFileSync(path.join(dataDir, 'landers', 'l_0123456789ab', 'css', 'a.css'), 'h1{color:red}');
+
+    ids.source = await one(
+      `insert into traffic_sources (name, parameters) values ('FB', '{"external_id":{"name":"fbclid","placeholder":""},"sub_id_1":{"name":"placement","placeholder":""}}') returning id`,
+    );
+    ids.network = await one(
+      `insert into affiliate_networks (name, offer_params) values ('Net', 'aff_sub={subid}') returning id`,
+    );
+    ids.offer = await one(
+      `insert into offers (name, url, affiliate_network_id, payout) values ('Keto', 'https://offer.example.com/keto', $1, 30) returning id`,
+      [ids.network],
+    );
+    ids.landing = await one(
+      `insert into landings (name, type, folder) values ('Local', 'local', 'l_0123456789ab') returning id`,
+    );
+    ids.campaign = await one(
+      `insert into campaigns (name, alias, source_id, cost_model, cost_value) values ('Main', 'main1', $1, 'cpc', 0.05) returning id`,
+      [ids.source],
+    );
+    ids.index = await one(`insert into campaigns (name, alias) values ('Index', 'idx1') returning id`);
+    await pool.query(
+      `insert into flows (campaign_id, name, type, schema, action, action_payload) values ($1, 'Hello', 'regular', 'action', 'show_text', 'index page')`,
+      [ids.index],
+    );
+    ids.blockFlow = await one(
+      `insert into flows (campaign_id, name, type, position, schema, action, filter_mode, filters)
+       values ($1, 'Block bots', 'forced', 1, 'action', 'not_found', 'or', '[{"type":"bot"},{"type":"ip","values":["203.0.113.0/24"]}]') returning id`,
+      [ids.campaign],
+    );
+    ids.lpFlow = await one(
+      `insert into flows (campaign_id, name, type, position, filters) values ($1, 'Mobile', 'regular', 2, '[{"type":"device_type","values":["mobile"]}]') returning id`,
+      [ids.campaign],
+    );
+    await pool.query('insert into flow_landings (flow_id, landing_id, share) values ($1, $2, 100)', [
+      ids.lpFlow,
+      ids.landing,
+    ]);
+    await pool.query('insert into flow_offers (flow_id, offer_id, share) values ($1, $2, 100)', [
+      ids.lpFlow,
+      ids.offer,
+    ]);
+    ids.defFlow = await one(
+      `insert into flows (campaign_id, name, type, schema, redirect_url, redirect_type) values ($1, 'Default', 'default', 'redirect', 'https://fallback.example.com/?s={subid}', 'meta') returning id`,
+      [ids.campaign],
+    );
+    await pool.query(
+      `insert into domains (name, index_campaign_id, intercept_404, https_only, allow_indexing) values ('localhost', $1, true, false, false)`,
+      [ids.index],
+    );
+
+    cfg = new RouterConfig(pool);
+    await cfg.refresh();
+    app = await buildRouter({
+      logger: false,
+      checks: { db: async () => true, redis: async () => false },
+      engine: {
+        config: cfg,
+        store: new MemoryStore(),
+        sink: { write: (e) => events.push(e) },
+        dataDir,
+        secret: 's3cret',
+        logSample: 0,
+        rng: () => 0.5,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+  });
+
+  it('serves a local landing with macros, records the click and the LP click', async () => {
+    const res = await click('/main1?fbclid=F1&placement=feed&utm_x=1');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['set-cookie']).toMatch(/^_aftv=[0-9A-Z]{16};/);
+    expect(res.body).toContain('<base href="/lander/l_0123456789ab/">');
+    expect(res.body).not.toContain('{offer}');
+    const lpUrl = res.body.match(/href="(http:\/\/localhost\/lp\/[^"]+)"/)![1]!;
+
+    const lp = await click(lpUrl.replace('http://localhost', ''));
+    expect(lp.statusCode).toBe(302);
+    const subid = (events[0] as { click: { subid: string } }).click.subid;
+    expect(lp.headers.location).toBe(`https://offer.example.com/keto?aff_sub=${subid}`);
+
+    const r = await drain();
+    expect(r).toMatchObject({ clicks: 1, lpClicks: 1 });
+    const row = (await pool.query('select * from clicks where subid = $1', [subid])).rows[0];
+    expect(row).toMatchObject({
+      external_id: 'F1',
+      device_type: 'mobile',
+      os: 'iOS',
+      lp_viewed: true,
+      cost: '0.050000',
+    });
+    expect(row.sub_ids[0]).toBe('feed');
+    expect(row.params).toEqual({ utm_x: '1' });
+    expect(row.lp_clicked_at).not.toBeNull();
+    expect(String(row.offer_id)).toBe(ids.offer);
+
+    const stats = (
+      await pool.query(
+        `select offer_id::text, sum(clicks)::int as clicks, sum(lp_views)::int as v, sum(lp_clicks)::int as c, sum(cost)::text as cost from stats_hourly where campaign_id = $1 group by offer_id`,
+        [ids.campaign],
+      )
+    ).rows;
+    expect(stats.find((s) => s.offer_id === ids.offer)).toMatchObject({
+      clicks: 1,
+      v: 1,
+      c: 1,
+      cost: '0.050000',
+    });
+    expect(stats.find((s) => s.offer_id === '0')).toMatchObject({ clicks: 0 });
+
+    // Replaying the same events changes nothing.
+    expect(
+      await applyEvents(pool, [
+        {
+          t: 'click',
+          click: { ...row, created_at: new Date(row.created_at).toISOString(), campaign_id: ids.campaign },
+        },
+      ]),
+    ).toMatchObject({ clicks: 0, duplicates: 1 });
+  });
+
+  it('sends bots and blocked IPs to 404 through the forced flow', async () => {
+    expect((await click('/main1', { 'user-agent': 'python-requests/2.31' })).statusCode).toBe(404);
+    // The local reverse proxy is trusted for X-Forwarded-For.
+    expect((await click('/main1', { 'x-forwarded-for': '203.0.113.7' })).statusCode).toBe(404);
+    await drain();
+    const rows = (
+      await pool.query(
+        `select host(ip) as ip, is_bot, bot_reason from clicks where flow_id = $1 order by created_at`,
+        [ids.blockFlow],
+      )
+    ).rows;
+    expect(rows).toEqual([
+      { ip: '127.0.0.1', is_bot: true, bot_reason: 'ua_list' },
+      { ip: '203.0.113.7', is_bot: false, bot_reason: null },
+    ]);
+  });
+
+  it('falls back to the default flow and renders redirect types', async () => {
+    const res = await click('/main1', {
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatch(
+      /http-equiv="refresh" content="0;url=https:\/\/fallback\.example\.com\/\?s=[0-9A-Z]{16}"/,
+    );
+  });
+
+  it('handles domain index, intercept 404, robots, static lander files and unknown tokens', async () => {
+    expect((await click('/')).body).toBe('index page');
+    expect((await click('/no-such-alias')).body).toBe('index page');
+    expect((await click('/robots.txt')).body).toContain('Disallow: /');
+    const css = await click('/lander/l_0123456789ab/css/a.css');
+    expect(css.headers['content-type']).toContain('text/css');
+    expect((await click('/lander/l_0123456789ab/..%2F..%2Fsecret.txt')).statusCode).toBe(404);
+    expect((await click('/lander/x_bad/index.html')).statusCode).toBe(404);
+    expect((await click('/lp/garbage.token')).statusCode).toBe(404);
+    expect((await click('/admin/')).statusCode).toBe(404);
+    expect((await click('/main1', { 'sec-purpose': 'prefetch' })).statusCode).toBe(204);
+  });
+
+  it('picks up config changes through the epoch and serves disabled campaigns from the index', async () => {
+    await pool.query(`update campaigns set state = 'disabled' where id = $1`, [ids.campaign]);
+    await cfg.refresh();
+    expect((await click('/main1')).body).toBe('index page');
+    await pool.query(`update campaigns set state = 'active' where id = $1`, [ids.campaign]);
+    await pool.query(
+      `update flows set filters = '[{"type":"device_type","values":["tablet"]}]' where id = $1`,
+      [ids.lpFlow],
+    );
+    await cfg.refresh();
+    expect((await click('/main1')).body).toMatch(/fallback\.example\.com/);
+  });
+
+  it('writes traffic log lines for watched campaigns', async () => {
+    await pool.query(
+      `insert into traffic_log_watch (campaign_id, until) values ($1, now() + interval '5 minutes')`,
+      [ids.campaign],
+    );
+    await cfg.refresh();
+    events.length = 0;
+    await click('/main1');
+    const r = await drain();
+    expect(r.logs).toBe(1);
+    const log = (
+      await pool.query('select lines from traffic_log where campaign_id = $1 order by id desc limit 1', [
+        ids.campaign,
+      ])
+    ).rows[0].lines as string[];
+    expect(log.join('\n')).toMatch(/Flow #\d+ "Block bots" \(forced\).*-> skipped/);
+    expect(log.join('\n')).toMatch(/Flow #\d+ "Default" \(default\) -> selected/);
+  });
+
+  it('creates daily partitions and moves rows out of the default partition', async () => {
+    const created = await ensureClickPartitions(pool);
+    expect(created.length).toBe(9);
+    const parts = (await pool.query(`select count(*)::int as n from clicks_default`)).rows[0].n;
+    expect(parts).toBe(0);
+    const total = (await pool.query(`select count(*)::int as n from clicks`)).rows[0].n;
+    expect(total).toBeGreaterThan(3);
+    expect(await ensureClickPartitions(pool)).toEqual([]);
+  });
+});

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@aft/config": "*",
+    "@aft/engine": "*",
     "@aft/shared": "*",
     "ioredis": "^6.2.0",
     "kysely": "^0.29.9",

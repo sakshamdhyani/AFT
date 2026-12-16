@@ -10,5 +10,12 @@
       "default": "./dist/index.js"
     }
   },
-  "dependencies": {}
+  "dependencies": {
+    "isbot": "^5.2.5",
+    "mmdb-lib": "^3.0.5",
+    "ua-parser-js": "^1.0.42"
+  },
+  "devDependencies": {
+    "@types/ua-parser-js": "^0.7.39"
+  }
 }

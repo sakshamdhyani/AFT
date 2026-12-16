@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ValidationError } from '@aft/config';
 import { ENUMS, PARAM_KEYS, type GroupKind, type PermissionSection } from '@aft/shared';
 import type { GridEntity } from '../grid/grid.js';
+import { campaigns } from './campaign-def.js';
 
 /** One catalogue entity served by the generic CRUD + grid routes (docs/build/03 §3). */
 export interface EntityDef {
@@ -20,6 +21,25 @@ export interface EntityDef {
   json: string[];
   /** Checks a merged record (existing row + changes) before it is written. */
   validate?: (rec: Record<string, unknown>) => void;
+  /** Referenced rows that must exist (and not be archived). */
+  refs?: { field: string; table: string; label: string }[];
+  /** Async step before insert/update (e.g. generate and check a campaign alias). */
+  prepare?: (
+    pool: Queryable,
+    data: Record<string, unknown>,
+    before?: Record<string, unknown>,
+  ) => Promise<void>;
+  /** Extra data merged into GET /:id. */
+  expand?: (pool: Queryable, row: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /** Runs after a clone is inserted (copies child rows). */
+  afterClone?: (pool: Queryable, src: Record<string, unknown>, row: Record<string, unknown>) => Promise<void>;
+}
+
+export interface Queryable {
+  query<R extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows: R[]; rowCount: number | null }>;
 }
 
 const idStr = z.union([z.string().regex(/^\d+$/), z.number().int().positive()]).transform(String);
@@ -185,6 +205,10 @@ export const landings: EntityDef = {
 };
 
 export const offers: EntityDef = {
+  refs: [
+    { field: 'affiliate_network_id', table: 'affiliate_networks', label: 'Affiliate network' },
+    { field: 'cap_alt_offer_id', table: 'offers', label: 'Offer' },
+  ],
   path: 'offers',
   resource: 'offer',
   label: 'Offer',
@@ -268,4 +292,4 @@ export const offers: EntityDef = {
   },
 };
 
-export const ENTITIES: EntityDef[] = [trafficSources, affiliateNetworks, landings, offers];
+export const ENTITIES: EntityDef[] = [trafficSources, affiliateNetworks, landings, offers, campaigns];

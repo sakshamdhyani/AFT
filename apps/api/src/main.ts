@@ -1,11 +1,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLogger, env } from '@aft/config';
+import { createLogger, env, resolveDataDir } from '@aft/config';
 import { createDb, createPool, createRedis, pingDb, pingRedis } from '@aft/db';
 import { buildApp } from './app.js';
 import { issueSetupToken } from './routes/setup.js';
 
 const config = env();
+const trackerUrl =
+  config.TRACKER_URL ??
+  (config.NODE_ENV === 'development' ? `http://localhost:${config.ROUTER_PORT}` : undefined);
 const logger = createLogger({ name: 'api', level: config.LOG_LEVEL });
 const pool = createPool(config.DATABASE_URL);
 const db = createDb(pool);
@@ -22,7 +25,7 @@ const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 
 const app = await buildApp({
   logger,
-  deps: { pool, db, redis, dataDir: path.resolve(config.DATA_DIR) },
+  deps: { pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR), trackerUrl },
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
   webDist,
 });
@@ -40,7 +43,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 await app.listen({ host: config.API_HOST, port: config.API_PORT });
 
 try {
-  const token = await issueSetupToken({ pool, db, redis, dataDir: path.resolve(config.DATA_DIR) });
+  const token = await issueSetupToken({ pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR) });
   if (token) {
     logger.info(
       `No users yet. Create the first administrator at http://localhost:5173/admin/setup?token=${token} (dev) ` +

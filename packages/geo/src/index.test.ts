@@ -8,3 +8,72 @@ describe('ipVersion', () => {
     expect(ipVersion('not-an-ip')).toBe(0);
   });
 });
+
+import { createBotChecker, parseReferrer, parseUa, primaryLanguage, Lru } from './index.js';
+
+describe('parseUa', () => {
+  it('reads an iPhone', () => {
+    const u = parseUa(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1',
+    );
+    expect(u).toMatchObject({
+      deviceType: 'mobile',
+      deviceBrand: 'Apple',
+      os: 'iOS',
+      osVersion: '17.1',
+      browser: 'Mobile Safari',
+    });
+  });
+  it('defaults to desktop and applies client hints', () => {
+    const ua =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    expect(parseUa(ua).deviceType).toBe('desktop');
+    expect(parseUa(ua, { platformVersion: '"15.0.0"' }).osVersion).toBe('11');
+    expect(parseUa('').deviceType).toBe('unknown');
+  });
+});
+
+describe('primaryLanguage / parseReferrer', () => {
+  it('works', () => {
+    expect(primaryLanguage('de-DE,de;q=0.9,en;q=0.8')).toBe('de');
+    expect(primaryLanguage('*')).toBe('');
+    expect(parseReferrer('https://www.google.de/search?q=cheap+shoes')).toEqual({
+      host: 'google.de',
+      searchEngine: 'Google',
+      keyword: 'cheap shoes',
+    });
+    expect(parseReferrer('https://news.example.com/a').searchEngine).toBe('');
+    expect(parseReferrer('nonsense').host).toBe('');
+  });
+});
+
+describe('createBotChecker', () => {
+  it('flags generic crawlers and HTTP libraries, not browsers', () => {
+    const b = createBotChecker({ emptyUaIsBot: true, userSignatures: ['MyScraper'] });
+    expect(b.check('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)')).toBe(
+      'ua_list',
+    );
+    expect(b.check('python-requests/2.31')).toBe('ua_list');
+    expect(b.check('curl/8.4.0')).toBe('ua_list');
+    expect(b.check('Mozilla/5.0 MyScraper/1')).toBe('ua_list');
+    expect(b.check('')).toBe('empty_ua');
+    expect(
+      b.check(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBeNull();
+    expect(createBotChecker().check('')).toBeNull();
+  });
+});
+
+describe('Lru', () => {
+  it('evicts the least recently used', () => {
+    const l = new Lru<number>(2);
+    l.set('a', 1);
+    l.set('b', 2);
+    l.get('a');
+    l.set('c', 3);
+    expect(l.get('b')).toBeUndefined();
+    expect(l.get('a')).toBe(1);
+  });
+});
