@@ -240,7 +240,8 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     if (click && e!.config.settings.statsEnabled) e!.sink.write({ t: 'click', click });
     const subid = click?.subid ?? '';
     const campaignId = click?.campaign_id ?? campaign.id;
-    if (e!.config.watched.has(campaignId) || rng() < sample) {
+    // '0' is the global watch from Maintenance → Logs → Traffic.
+    if (e!.config.watched.has(campaignId) || e!.config.watched.has('0') || rng() < sample) {
       e!.sink.write({
         t: 'tlog',
         campaign_id: campaignId,

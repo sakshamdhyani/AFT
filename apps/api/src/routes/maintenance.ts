@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
 import { readdir, readFile, stat, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { env } from '@aft/config';
 import { JOB_SCHEDULE } from '@aft/db';
 import type { AppDeps } from '../deps.js';
@@ -281,4 +284,284 @@ export const metricsRoute: FastifyPluginAsync<{ deps: AppDeps; version: string }
     g('aft_cpu_steal_percent', 'CPU time stolen by the hypervisor', s.system.cpu_steal_pct);
     return reply.type('text/plain; version=0.0.4').send(lines.join('\n') + '\n');
   });
+};
+
+// ---- Logs: Traffic, Audit, System (docs/AFT-UI-spec.md §8.11, docs/build/09 §9) ----------------
+
+const execFileP = promisify(execFile);
+const LEVELS: Record<number, string> = {
+  10: 'trace',
+  20: 'debug',
+  30: 'info',
+  40: 'warn',
+  50: 'error',
+  60: 'fatal',
+};
+const LEVEL_NUM: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 };
+
+export interface SystemLogLine {
+  at: string;
+  service: string;
+  level: string;
+  msg: string;
+  extra: string | null;
+}
+
+/** One pino JSON line → a log row; plain text lines are kept as info. */
+function parsePino(text: string, service: string, fallbackAt: string): SystemLogLine {
+  try {
+    const j = JSON.parse(text) as Record<string, unknown>;
+    const { level, time, msg, name, pid, hostname, ...rest } = j;
+    void pid;
+    void hostname;
+    const extra = Object.keys(rest).length ? JSON.stringify(rest).slice(0, 2000) : null;
+    return {
+      at: typeof time === 'number' ? new Date(time).toISOString() : fallbackAt,
+      service: typeof name === 'string' ? name : service,
+      level: LEVELS[Number(level)] ?? 'info',
+      msg: String(msg ?? ''),
+      extra,
+    };
+  } catch {
+    return { at: fallbackAt, service, level: 'info', msg: text.slice(0, 2000), extra: null };
+  }
+}
+
+/**
+ * The api, router and worker log to stdout; under systemd that is the journal. Reads the last
+ * lines with journalctl (the installer adds the aft user to systemd-journal), else from
+ * DATA_DIR/logs/<service>.log when a log file is used.
+ */
+export async function readSystemLogs(
+  dataDir: string,
+  opts: { service?: string; level?: string; limit: number },
+): Promise<{ source: 'journal' | 'files' | 'none'; lines: SystemLogLine[] }> {
+  const services = opts.service ? [opts.service] : ['api', 'router', 'worker'];
+  const min = LEVEL_NUM[opts.level ?? 'trace'] ?? 10;
+  const keep = (l: SystemLogLine) => (LEVEL_NUM[l.level] ?? 30) >= min;
+  try {
+    const { stdout } = await execFileP(
+      'journalctl',
+      [
+        ...services.flatMap((s) => ['-u', `aft-${s}`]),
+        '-n',
+        String(opts.limit * 3),
+        '-o',
+        'json',
+        '--no-pager',
+      ],
+      { timeout: 5000, maxBuffer: 50 * 1024 * 1024 },
+    );
+    const lines = stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const j = JSON.parse(l) as {
+          MESSAGE?: string | number[];
+          __REALTIME_TIMESTAMP?: string;
+          _SYSTEMD_UNIT?: string;
+        };
+        const msg = Array.isArray(j.MESSAGE)
+          ? Buffer.from(j.MESSAGE).toString('utf8')
+          : String(j.MESSAGE ?? '');
+        const at = new Date(Number(j.__REALTIME_TIMESTAMP ?? 0) / 1000).toISOString();
+        return parsePino(msg, (j._SYSTEMD_UNIT ?? '').replace(/^aft-|\.service$/g, ''), at);
+      })
+      .filter(keep);
+    if (lines.length || stdout.length)
+      return { source: 'journal', lines: lines.reverse().slice(0, opts.limit) };
+  } catch {
+    // no journalctl here, or no permission
+  }
+  const out: SystemLogLine[] = [];
+  let found = false;
+  for (const s of services) {
+    const file = path.join(dataDir, 'logs', `${s}.log`);
+    const text = await readFile(file, 'utf8').catch(() => null);
+    if (text === null) continue;
+    found = true;
+    const tail = text
+      .slice(-2_000_000)
+      .split('\n')
+      .filter(Boolean)
+      .slice(-opts.limit * 3);
+    for (const l of tail) out.push(parsePino(l, s, new Date(0).toISOString()));
+  }
+  out.sort((a, b) => (a.at < b.at ? 1 : -1));
+  return { source: found ? 'files' : 'none', lines: out.filter(keep).slice(0, opts.limit) };
+}
+
+const csvCell = (v: unknown) => {
+  let s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // formula injection guard
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export const logRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { deps }) => {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+  const tags = ['maintenance'];
+  const paging = {
+    page: z.coerce.number().int().min(1).default(1),
+    per_page: z.coerce.number().int().min(10).max(500).default(50),
+  };
+
+  r.get(
+    '/maintenance/logs/traffic',
+    {
+      preValidation: requireAdmin,
+      schema: {
+        tags,
+        querystring: z.object({
+          ...paging,
+          campaign_id: z.string().regex(/^\d+$/).optional(),
+          search: z.string().max(200).optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const { page, per_page, campaign_id, search } = req.query;
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (campaign_id) {
+        params.push(campaign_id);
+        where.push(`t.campaign_id = $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+        where.push(
+          `(t.subid ilike $${params.length} or array_to_string(t.lines, ' ') ilike $${params.length})`,
+        );
+      }
+      const w = where.length ? `where ${where.join(' and ')}` : '';
+      const [items, total, watch] = await Promise.all([
+        deps.pool.query(
+          `select t.id::text, t.created_at as at, t.campaign_id::text, c.name as campaign, t.subid, t.lines
+           from traffic_log t left join campaigns c on c.id = t.campaign_id ${w}
+           order by t.id desc limit ${per_page} offset ${(page - 1) * per_page}`,
+          params,
+        ),
+        deps.pool.query<{ n: string }>(`select count(*)::text as n from traffic_log t ${w}`, params),
+        deps.pool.query<{ until: Date }>(
+          `select until from traffic_log_watch where campaign_id = 0 and until > now()`,
+        ),
+      ]);
+      return {
+        items: items.rows,
+        total: Number(total.rows[0]?.n ?? 0),
+        page,
+        per_page,
+        watching_until: watch.rows[0]?.until ?? null,
+      };
+    },
+  );
+
+  r.post(
+    '/maintenance/logs/traffic/watch',
+    { preValidation: requireAdmin, schema: { tags, body: z.object({ on: z.boolean() }) } },
+    async (req) => {
+      if (req.body.on)
+        await deps.pool.query(
+          `insert into traffic_log_watch (campaign_id, until) values (0, now() + interval '10 minutes')
+           on conflict (campaign_id) do update set until = excluded.until`,
+        );
+      else await deps.pool.query('delete from traffic_log_watch where campaign_id = 0');
+      const w = await deps.pool.query<{ until: Date }>(
+        'select until from traffic_log_watch where campaign_id = 0 and until > now()',
+      );
+      return { watching_until: w.rows[0]?.until ?? null };
+    },
+  );
+
+  const auditQuery = z.object({
+    ...paging,
+    user_id: z.string().regex(/^\d+$/).optional(),
+    resource: z.string().max(60).optional(),
+    action: z.string().max(60).optional(),
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+    search: z.string().max(200).optional(),
+    format: z.enum(['json', 'csv']).default('json'),
+  });
+
+  r.get(
+    '/maintenance/logs/audit',
+    { preValidation: requireAdmin, schema: { tags, querystring: auditQuery } },
+    async (req, reply) => {
+      const q = req.query;
+      const where: string[] = [];
+      const params: unknown[] = [];
+      const add = (sql: string, v: unknown) => {
+        params.push(v);
+        where.push(sql.replace('?', `$${params.length}`));
+      };
+      if (q.user_id) add('a.user_id = ?', q.user_id);
+      if (q.resource) add('a.resource = ?', q.resource);
+      if (q.action) add('a.action = ?', q.action);
+      if (q.from) add('a.created_at >= ?', q.from);
+      if (q.to) add('a.created_at < ?', q.to);
+      if (q.search) add(`a.diff::text ilike ?`, `%${q.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+      const w = where.length ? `where ${where.join(' and ')}` : '';
+      const select = `select a.id::text, a.created_at as at, a.user_id::text, u.login as user_login, a.api_key_id::text,
+                             a.action, a.resource, a.resource_id::text, a.diff, host(a.ip) as ip
+                      from audit_log a left join users u on u.id = a.user_id ${w} order by a.id desc`;
+      if (q.format === 'csv') {
+        const rows = await deps.pool.query(`${select} limit 100000`, params);
+        const head = ['time', 'user', 'action', 'resource', 'resource_id', 'ip', 'before', 'after'];
+        const body = rows.rows.map((x: Record<string, unknown>) => {
+          const d = (x.diff ?? {}) as { before?: unknown; after?: unknown };
+          return [
+            new Date(x.at as string).toISOString(),
+            x.user_login ?? (x.api_key_id ? `api key ${String(x.api_key_id)}` : ''),
+            x.action,
+            x.resource,
+            x.resource_id,
+            x.ip,
+            d.before,
+            d.after,
+          ]
+            .map(csvCell)
+            .join(',');
+        });
+        return reply
+          .header('content-type', 'text/csv; charset=utf-8')
+          .header(
+            'content-disposition',
+            `attachment; filename="aft-audit-${new Date().toISOString().slice(0, 10)}.csv"`,
+          )
+          .send([head.join(','), ...body].join('\r\n') + '\r\n');
+      }
+      const [items, total, facets] = await Promise.all([
+        deps.pool.query(`${select} limit ${q.per_page} offset ${(q.page - 1) * q.per_page}`, params),
+        deps.pool.query<{ n: string }>(`select count(*)::text as n from audit_log a ${w}`, params),
+        deps.pool.query<{ resources: string[]; actions: string[] }>(
+          `select coalesce(array_agg(distinct resource order by resource), '{}') as resources,
+                  coalesce(array_agg(distinct action order by action), '{}') as actions from audit_log`,
+        ),
+      ]);
+      return {
+        items: items.rows,
+        total: Number(total.rows[0]?.n ?? 0),
+        page: q.page,
+        per_page: q.per_page,
+        resources: facets.rows[0]?.resources ?? [],
+        actions: facets.rows[0]?.actions ?? [],
+      };
+    },
+  );
+
+  r.get(
+    '/maintenance/logs/system',
+    {
+      preValidation: requireAdmin,
+      schema: {
+        tags,
+        querystring: z.object({
+          service: z.enum(['api', 'router', 'worker']).optional(),
+          level: z.enum(['debug', 'info', 'warn', 'error']).optional(),
+          limit: z.coerce.number().int().min(10).max(1000).default(500),
+        }),
+      },
+    },
+    async (req) => readSystemLogs(deps.dataDir, req.query),
+  );
 };

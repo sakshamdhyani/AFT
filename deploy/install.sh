@@ -253,6 +253,8 @@ prepare_dirs() {
   if ! id aft >/dev/null 2>&1; then
     useradd --system --home-dir "$DATA_DIR" --no-create-home --shell /usr/sbin/nologin aft
   fi
+  # Maintenance → Logs → System reads the services' journal.
+  usermod -aG systemd-journal aft 2>/dev/null || true
   install -d -m 0755 "$AFT_HOME" "$AFT_HOME/releases"
   install -d -m 0750 -o root -g aft "$ETC"
   install -d -m 0750 -o aft -g aft "$DATA_DIR"

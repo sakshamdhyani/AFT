@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -248,5 +248,69 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
       headers: { 'x-forwarded-for': '1.2.3.4' },
     });
     expect(proxied.statusCode).toBe(404);
+  });
+
+  it('serves audit, traffic and system logs', async () => {
+    const audit = await call(admin, 'GET', '/maintenance/logs/audit?resource=settings&search=lander');
+    expect(audit.statusCode).toBe(200);
+    expect(audit.json().total).toBeGreaterThanOrEqual(1);
+    expect(audit.json().items[0]).toMatchObject({
+      user_login: 'boss',
+      action: 'update',
+      resource: 'settings',
+    });
+    expect(audit.json().resources).toContain('branding');
+    const csv = await call(admin, 'GET', '/maintenance/logs/audit?resource=branding&format=csv');
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    expect(csv.body.split('\r\n')[0]).toBe('time,user,action,resource,resource_id,ip,before,after');
+    expect(csv.body).toContain('boss,update,branding');
+
+    const camp = (
+      await deps.pool.query(
+        `insert into campaigns (name, alias) values ('Logged', 'logged1') returning id::text`,
+      )
+    ).rows[0].id as string;
+    await deps.pool.query(
+      `insert into traffic_log (campaign_id, subid, lines) values ($1, 'sub-a', array['Flow "Main" picked', 'Redirect 302'])`,
+      [camp],
+    );
+    const tr = await call(admin, 'GET', '/maintenance/logs/traffic?search=redirect');
+    expect(tr.json().items).toEqual([expect.objectContaining({ campaign: 'Logged', subid: 'sub-a' })]);
+    const w = await call(admin, 'POST', '/maintenance/logs/traffic/watch', { on: true });
+    expect(w.json().watching_until).toBeTruthy();
+    expect((await call(admin, 'GET', '/maintenance/logs/traffic')).json().watching_until).toBeTruthy();
+    await call(admin, 'POST', '/maintenance/logs/traffic/watch', { on: false });
+
+    mkdirSync(path.join(deps.dataDir, 'logs'), { recursive: true });
+    writeFileSync(
+      path.join(deps.dataDir, 'logs', 'worker.log'),
+      [
+        JSON.stringify({
+          level: 30,
+          time: Date.parse('2026-12-01T10:00:00Z'),
+          name: 'worker',
+          msg: 'clicks ingested',
+          files: 2,
+        }),
+        JSON.stringify({
+          level: 50,
+          time: Date.parse('2026-12-01T10:00:05Z'),
+          name: 'worker',
+          msg: 'ingest failed',
+        }),
+        'plain text line',
+      ].join('\n'),
+    );
+    const sys = await call(admin, 'GET', '/maintenance/logs/system?service=worker&level=warn');
+    // journalctl may exist on a Linux CI runner but has no aft units, so files are the fallback either way.
+    const body = sys.json();
+    if (body.source === 'files') {
+      expect(body.lines).toEqual([
+        expect.objectContaining({ level: 'error', msg: 'ingest failed', service: 'worker' }),
+      ]);
+      const all = (await call(admin, 'GET', '/maintenance/logs/system?service=worker')).json();
+      expect(all.lines[0].msg).toBe('ingest failed');
+      expect(all.lines.find((l: { msg: string }) => l.msg === 'clicks ingested').extra).toBe('{"files":2}');
+    } else expect(body.source).toBe('journal');
   });
 });

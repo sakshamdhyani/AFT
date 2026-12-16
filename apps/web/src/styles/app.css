@@ -2328,3 +2328,46 @@ th.sortable button {
 .tone-bad {
   color: var(--danger);
 }
+tr.clickable {
+  cursor: pointer;
+}
+.log-extra,
+.audit-diff pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+}
+.audit-diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.traffic-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.traffic-entry {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.traffic-entry-head {
+  display: flex;
+  gap: 14px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.traffic-lines {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}

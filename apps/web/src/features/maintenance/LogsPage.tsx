@@ -1,10 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import { Tabs } from '../../components/controls';
 import { PageHeader, Spinner } from '../../components/ui';
 import { formatDateTime } from '../../grid/format';
+import { AuditLogs, Pager, SystemLogs, TrafficLogs } from './LogTabs';
 
 type Kind = 'postbacks' | 's2s' | 'ssl';
 
@@ -62,9 +64,39 @@ const PB_RESULTS = [
 ];
 const GOOD = new Set(['created', 'updated', 'duplicate']);
 
-/** Maintenance → Logs: postbacks received, S2S postbacks sent and domain/SSL events (more kinds arrive in Phase 7). */
+type Tab = 'system' | 'traffic' | Kind | 'audit';
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'system', label: 'System' },
+  { key: 'traffic', label: 'Traffic' },
+  { key: 'postbacks', label: 'Postbacks' },
+  { key: 's2s', label: 'S2S postbacks' },
+  { key: 'ssl', label: 'SSL' },
+  { key: 'audit', label: 'Audit' },
+];
+
+/** Maintenance → Logs (docs/AFT-UI-spec.md §8.11): System, Traffic, Postbacks, S2S, SSL, Audit. */
 export function LogsPage() {
-  const [kind, setKind] = useState<Kind>('postbacks');
+  const [params, setParams] = useSearchParams();
+  const tab = (TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'system') as Tab;
+  return (
+    <>
+      <PageHeader title="Logs" />
+      <Tabs<Tab> value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={TABS} />
+      {tab === 'system' ? (
+        <SystemLogs />
+      ) : tab === 'traffic' ? (
+        <TrafficLogs />
+      ) : tab === 'audit' ? (
+        <AuditLogs />
+      ) : (
+        <RecordLogs key={tab} kind={tab} />
+      )}
+    </>
+  );
+}
+
+/** Postbacks received, S2S postbacks sent and domain/SSL events. */
+function RecordLogs({ kind }: { kind: Kind }) {
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [result, setResult] = useState('');
@@ -94,19 +126,6 @@ export function LogsPage() {
 
   return (
     <>
-      <PageHeader title="Logs" />
-      <Tabs<Kind>
-        value={kind}
-        onChange={(k) => {
-          setKind(k);
-          setResult('');
-        }}
-        tabs={[
-          { key: 'postbacks', label: 'Postbacks' },
-          { key: 's2s', label: 'S2S postbacks' },
-          { key: 'ssl', label: 'SSL' },
-        ]}
-      />
       <div className="toolbar" style={{ marginTop: 12 }}>
         <input
           className="input"
@@ -254,19 +273,7 @@ export function LogsPage() {
           </tbody>
         </table>
       )}
-      {pages > 1 && (
-        <div className="pager">
-          <button className="btn btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            Previous
-          </button>
-          <span className="muted small">
-            Page {page} of {pages}
-          </span>
-          <button className="btn btn-ghost" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-            Next
-          </button>
-        </div>
-      )}
+      <Pager page={page} pages={pages} onPage={setPage} />
     </>
   );
 }
