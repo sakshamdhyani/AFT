@@ -11,6 +11,7 @@ import { idParam, okOut } from './schemas.js';
 /** Archive sections → tables (docs/AFT-UI-spec.md Maintenance → Archive). */
 const SECTIONS = {
   campaigns: 'campaigns',
+  flows: 'flows',
   landings: 'landings',
   offers: 'offers',
   traffic_sources: 'traffic_sources',
@@ -52,7 +53,10 @@ export const archiveRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, 
     async (req) => {
       const t = SECTIONS[req.query.section];
       const rows = await deps.pool.query(
-        `select id::text, name::text, deleted_at from ${t} where deleted_at is not null order by deleted_at desc limit 5000`,
+        t === 'flows'
+          ? `select f.id::text, f.name::text, f.deleted_at, c.name::text as parent from flows f
+             left join campaigns c on c.id = f.campaign_id where f.deleted_at is not null order by f.deleted_at desc limit 5000`
+          : `select id::text, name::text, deleted_at from ${t} where deleted_at is not null order by deleted_at desc limit 5000`,
       );
       const counts = await deps.pool.query<{ section: string; n: number }>(
         Object.entries(SECTIONS)
@@ -62,7 +66,14 @@ export const archiveRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, 
           )
           .join(' union all '),
       );
-      return { items: rows.rows, counts: Object.fromEntries(counts.rows.map((c) => [c.section, c.n])) };
+      const keep = await deps.pool.query<{ value: number }>(
+        `select value from settings where key = 'system.archive_retention_days'`,
+      );
+      return {
+        items: rows.rows,
+        counts: Object.fromEntries(counts.rows.map((c) => [c.section, c.n])),
+        retention_days: Number(keep.rows[0]?.value ?? 60),
+      };
     },
   );
 

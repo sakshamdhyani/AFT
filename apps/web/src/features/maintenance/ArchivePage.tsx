@@ -8,9 +8,11 @@ import { Button, PageHeader, Spinner } from '../../components/ui';
 import { formatDateTime } from '../../grid/format';
 import { toast } from '../../lib/toast';
 
-type Section = 'campaigns' | 'landings' | 'offers' | 'traffic_sources' | 'affiliate_networks' | 'domains';
+type Section =
+  'campaigns' | 'flows' | 'landings' | 'offers' | 'traffic_sources' | 'affiliate_networks' | 'domains';
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'campaigns', label: 'Campaigns' },
+  { key: 'flows', label: 'Flows' },
   { key: 'landings', label: 'Landing pages' },
   { key: 'offers', label: 'Offers' },
   { key: 'traffic_sources', label: 'Traffic sources' },
@@ -19,8 +21,9 @@ const SECTIONS: { key: Section; label: string }[] = [
 ];
 
 interface ArchiveResponse {
-  items: { id: string; name: string; deleted_at: string }[];
+  items: { id: string; name: string; deleted_at: string; parent?: string | null }[];
   counts: Record<Section, number>;
+  retention_days: number;
 }
 
 /** Maintenance → Archive: deleted items, restore or delete forever (admin only). */
@@ -59,7 +62,8 @@ export function ArchivePage() {
     <>
       <PageHeader title="Archive" />
       <p className="muted">
-        Deleted items stay here until you delete them forever. Their statistics are kept either way.
+        Deleted items stay here for {list.data?.retention_days ?? 60} days (Settings → System), then go for
+        good. Their statistics are kept either way.
       </p>
       <Tabs
         value={section}
@@ -103,7 +107,10 @@ export function ArchivePage() {
             {items.map((x) => (
               <tr key={x.id}>
                 <td className="muted">{x.id}</td>
-                <td>{x.name}</td>
+                <td>
+                  {x.name}
+                  {x.parent && <span className="muted"> · {x.parent}</span>}
+                </td>
                 <td>{formatDateTime(x.deleted_at)}</td>
                 <td className="cell-actions wide">
                   <Button variant="ghost" onClick={() => restore.mutate(x.id)}>
@@ -129,5 +136,11 @@ export function ArchivePage() {
 }
 
 function sectionToEntity(s: Section): string {
-  return s === 'traffic_sources' ? 'traffic-sources' : s === 'affiliate_networks' ? 'affiliate-networks' : s;
+  return s === 'traffic_sources'
+    ? 'traffic-sources'
+    : s === 'affiliate_networks'
+      ? 'affiliate-networks'
+      : s === 'flows'
+        ? 'flows'
+        : s;
 }
