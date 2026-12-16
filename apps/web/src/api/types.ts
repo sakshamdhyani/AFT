@@ -10,7 +10,14 @@ export interface SectionPermission {
 }
 
 export interface Me {
-  user: { id: string; login: string; role: Role; language: string; timezone: string };
+  user: {
+    id: string;
+    login: string;
+    role: Role;
+    language: string;
+    timezone: string;
+    totp_enabled?: boolean;
+  };
   permissions: SectionPermission[];
   hidden_metrics: string[];
   hideable_metrics: { key: string; label: string }[];
@@ -29,6 +36,7 @@ export interface User {
 
 export interface UserListItem extends User {
   api_keys: number;
+  totp_enabled: boolean;
 }
 
 export interface UserDetail extends User {

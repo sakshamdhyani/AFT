@@ -15,6 +15,7 @@ export interface AuthUser extends PermissionSubject {
   role: UserRole;
   language: string;
   timezone: string;
+  totp_enabled: boolean;
   hidden_metrics: string[];
   via: 'session' | 'api_key';
   session_id?: string;
@@ -29,12 +30,13 @@ export async function loadAuthUser(
 ): Promise<AuthUser | null> {
   const u = await deps.db
     .selectFrom('users')
-    .select(['id', 'login', 'role', 'language', 'timezone'])
+    .select(['id', 'login', 'role', 'language', 'timezone', 'totp_secret'])
     .where('id', '=', userId)
     .where('state', '=', 'active')
     .where('deleted_at', 'is', null)
     .executeTakeFirst();
   if (!u) return null;
+  const { totp_secret, ...rest } = u;
   const [perms, hidden] = await Promise.all([
     deps.db
       .selectFrom('user_permissions')
@@ -44,7 +46,8 @@ export async function loadAuthUser(
     deps.db.selectFrom('user_hidden_metrics').select('metric_key').where('user_id', '=', userId).execute(),
   ]);
   return {
-    ...u,
+    ...rest,
+    totp_enabled: !!totp_secret,
     permissions: permissionsFromRows(perms),
     hidden_metrics: hidden.map((h) => h.metric_key),
     via,

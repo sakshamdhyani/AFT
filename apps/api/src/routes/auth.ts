@@ -1,7 +1,15 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { AppError, UnauthorizedError, ValidationError } from '@aft/config';
+import {
+  AppError,
+  decryptText,
+  encryptionKey,
+  hashRecoveryCode,
+  UnauthorizedError,
+  ValidationError,
+  verifyTotp,
+} from '@aft/config';
 import {
   ENUMS,
   HIDEABLE_METRICS,
@@ -29,6 +37,7 @@ const meOut = z.object({
     role: z.enum(ENUMS.user_role),
     language: z.string(),
     timezone: z.string(),
+    totp_enabled: z.boolean(),
   }),
   permissions: z.array(sectionPermissionSchema),
   hidden_metrics: z.array(z.string()),
@@ -37,7 +46,14 @@ const meOut = z.object({
 
 export function meBody(u: AuthUser): z.infer<typeof meOut> {
   return {
-    user: { id: u.id, login: u.login, role: u.role, language: u.language, timezone: u.timezone },
+    user: {
+      id: u.id,
+      login: u.login,
+      role: u.role,
+      language: u.language,
+      timezone: u.timezone,
+      totp_enabled: u.totp_enabled,
+    },
     permissions: PERMISSION_SECTIONS.map((section) => {
       const p =
         u.role === 'admin'
@@ -59,7 +75,12 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { d
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
       schema: {
         tags: ['auth'],
-        body: z.object({ login: z.string().trim().min(1).max(64), password: z.string().min(1).max(256) }),
+        body: z.object({
+          login: z.string().trim().min(1).max(64),
+          password: z.string().min(1).max(256),
+          /** Authenticator code or a recovery code, when two-factor sign-in is on. */
+          code: z.string().trim().max(32).optional(),
+        }),
         response: { 200: meOut },
       },
     },
@@ -76,7 +97,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { d
       }
       const user = await deps.db
         .selectFrom('users')
-        .select(['id', 'password_hash', 'state'])
+        .select(['id', 'password_hash', 'state', 'totp_secret', 'totp_last_step', 'recovery_codes'])
         .where('login', '=', req.body.login)
         .where('deleted_at', 'is', null)
         .executeTakeFirst();
@@ -85,6 +106,23 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { d
       if (!user || !ok || user.state !== 'active') {
         await recordFailure(deps, key);
         throw new UnauthorizedError('Wrong login or password');
+      }
+      if (user.totp_secret) {
+        // The password was right: ask for the second factor (not a failure yet).
+        if (!req.body.code)
+          throw new AppError('Enter the code from your authenticator app', 401, 'totp_required');
+        const used = await useSecondFactor(deps, user, req.body.code);
+        if (!used) {
+          await recordFailure(deps, key);
+          throw new AppError('Wrong code', 401, 'totp_invalid');
+        }
+        if (used === 'recovery')
+          await audit(deps, req, {
+            action: 'recovery_code_used',
+            resource: 'user',
+            resource_id: user.id,
+            user_id: user.id,
+          });
       }
       await clearFailures(deps, key);
       await deps.db
@@ -192,4 +230,33 @@ export async function loadBranding(deps: AppDeps): Promise<Branding> {
     favicon: v.favicon ?? null,
     primary_color: v.primary_color ?? '#4cc15a',
   };
+}
+
+/**
+ * Checks an authenticator code (once per 30 s step) or spends a recovery code.
+ * Returns what was used, or null.
+ */
+export async function useSecondFactor(
+  deps: AppDeps,
+  user: { id: string; totp_secret: string | null; totp_last_step: string; recovery_codes: string[] },
+  code: string,
+): Promise<'totp' | 'recovery' | null> {
+  const secret = user.totp_secret ? decryptText(user.totp_secret, encryptionKey(deps.dataDir)) : null;
+  if (!secret) return null;
+  const step = verifyTotp(secret, code, Date.now(), Number(user.totp_last_step));
+  if (step !== null) {
+    // Conditional update: two requests with the same code cannot both pass.
+    const r = await deps.pool.query(
+      'update users set totp_last_step = $2 where id = $1 and totp_last_step < $2',
+      [user.id, step],
+    );
+    return r.rowCount ? 'totp' : null;
+  }
+  const h = hashRecoveryCode(code);
+  if (!user.recovery_codes.includes(h)) return null;
+  const r = await deps.pool.query(
+    'update users set recovery_codes = array_remove(recovery_codes, $2) where id = $1 and $2 = any(recovery_codes)',
+    [user.id, h],
+  );
+  return r.rowCount ? 'recovery' : null;
 }

@@ -16,6 +16,9 @@ export interface UsersTable {
   language: ColumnType<string, string | undefined, string>;
   timezone: ColumnType<string, string | undefined, string>;
   totp_secret: string | null;
+  totp_pending: ColumnType<string | null, string | null | undefined, string | null>;
+  totp_last_step: ColumnType<string, string | number | undefined, string | number>;
+  recovery_codes: ColumnType<string[], string[] | undefined, string[]>;
   last_login_at: Timestamp | null;
   state: ColumnType<EntityState, EntityState | undefined, EntityState>;
   created_at: Timestamp;

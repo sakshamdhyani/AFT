@@ -6,6 +6,7 @@ import { Button, Field, Input, PageHeader, Select } from '../../components/ui';
 import { LANGUAGES, timeZones } from '../../lib/timezones';
 import { toast } from '../../lib/toast';
 import { ApiKeysPanel } from '../users/ApiKeysPanel';
+import { TwoFactorCard } from './TwoFactorCard';
 
 export function ProfilePage() {
   const me = useCurrentUser();
@@ -101,6 +102,7 @@ export function ProfilePage() {
             Change password
           </Button>
         </form>
+        <TwoFactorCard enabled={!!me.user.totp_enabled} />
         <div className="card">
           <h2>API keys</h2>
           <ApiKeysPanel userId={me.user.id} />

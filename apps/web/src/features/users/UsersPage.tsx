@@ -1,7 +1,8 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useDeleteUser, useUsers } from '../../api/hooks';
-import { ApiError } from '../../api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, ApiError } from '../../api/client';
 import { useCurrentUser } from '../../app/AppRoutes';
 import { Modal } from '../../components/Modal';
 import { Button, PageHeader, Spinner } from '../../components/ui';
@@ -15,6 +16,7 @@ export function UsersPage() {
   const me = useCurrentUser();
   const users = useUsers();
   const del = useDeleteUser();
+  const qc = useQueryClient();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [keysFor, setKeysFor] = useState<{ id: string; login: string } | null>(null);
 
@@ -37,6 +39,7 @@ export function UsersPage() {
               <th>Language</th>
               <th>Time zone</th>
               <th>API keys</th>
+              <th>Two-factor</th>
               <th />
             </tr>
           </thead>
@@ -57,6 +60,32 @@ export function UsersPage() {
                     Manage
                   </button>
                   {u.api_keys > 0 && <span className="badge">{u.api_keys}</span>}
+                </td>
+                <td>
+                  {u.totp_enabled ? (
+                    <>
+                      <span className="text-success">On</span>{' '}
+                      {u.id !== me.user.id && (
+                        <button
+                          className="link small"
+                          onClick={() => {
+                            if (confirm(`Turn off two-factor sign-in for "${u.login}"? They are signed out.`))
+                              api(`/users/${u.id}/reset-2fa`, { method: 'POST' }).then(
+                                () => {
+                                  toast.success('Two-factor sign-in reset');
+                                  void qc.invalidateQueries({ queryKey: ['users'] });
+                                },
+                                (e) => toast.error(e instanceof ApiError ? e.message : 'Could not reset'),
+                              );
+                          }}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted">Off</span>
+                  )}
                 </td>
                 <td className="cell-actions">
                   {u.id !== me.user.id && u.role !== 'admin' && (

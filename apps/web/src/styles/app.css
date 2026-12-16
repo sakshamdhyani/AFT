@@ -2551,3 +2551,17 @@ kbd {
   gap: 6px;
   margin-top: 8px;
 }
+.recovery-codes {
+  font-family: var(--mono, ui-monospace, monospace);
+  columns: 2;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.totp-qr {
+  display: block;
+  margin: 8px 0;
+  background: #fff;
+  border-radius: 4px;
+}

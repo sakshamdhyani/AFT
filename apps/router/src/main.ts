@@ -59,7 +59,15 @@ const capTimer = setInterval(() => void syncCaps(), 5000);
 const app = await buildRouter({
   logger,
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
-  engine: { config: routerConfig, store, sink, dataDir, secret: appSecret(dataDir, config.APP_SECRET), geo },
+  engine: {
+    config: routerConfig,
+    store,
+    sink,
+    dataDir,
+    secret: appSecret(dataDir, config.APP_SECRET),
+    geo,
+    clickApiRate: config.CLICK_API_RATE,
+  },
 });
 
 const shutdown = async () => {

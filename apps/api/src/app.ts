@@ -32,6 +32,7 @@ import { adminHostGuard, domainRoutes } from './routes/domains.js';
 import { geoRoutes } from './routes/geo.js';
 import { searchRoutes } from './routes/search.js';
 import { integrationRoutes } from './routes/integrations.js';
+import { twoFactorRoutes } from './routes/two-factor.js';
 import { settingsRoutes } from './routes/settings.js';
 import {
   deleteStatsRoutes,
@@ -71,6 +72,20 @@ const CODES: Record<number, string> = {
   429: 'rate_limited',
 };
 
+/** Images may be data: URLs (branding logo and favicon); styles inline (React style props). */
+export const ADMIN_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const loggerInstance = typeof opts.logger === 'object' ? (opts.logger as FastifyBaseLogger) : undefined;
   const base = Fastify({
@@ -81,6 +96,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = base.withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
+
+  // Security headers for the admin panel and api (docs/build/08 §6). A route that sets its own CSP keeps it.
+  app.addHook('onSend', async (req, reply) => {
+    if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', ADMIN_CSP);
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'same-origin');
+    reply.header('cross-origin-opener-policy', 'same-origin');
+    if (req.protocol === 'https') reply.header('strict-transport-security', 'max-age=31536000');
+  });
   app.setSerializerCompiler(serializerCompiler);
 
   await app.register(swagger, {
@@ -147,6 +172,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(healthRoutes, { checks: opts.checks, version: opts.version ?? '0.1.0' });
         await api.register(setupRoutes, { deps });
         await api.register(authRoutes, { deps });
+        await api.register(twoFactorRoutes, { deps });
         await api.register(usersRoutes, { deps });
         await api.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 5 } });
         await api.register(catalogueRoutes, { deps });

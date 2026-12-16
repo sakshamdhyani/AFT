@@ -37,6 +37,8 @@ export const envSchema = z.object({
     .default('true')
     .transform((v) => v === 'true' || v === '1'),
   ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
+  /** Click API calls per token per minute, per router process (0 = no limit). */
+  CLICK_API_RATE: z.coerce.number().int().min(0).default(6000),
 });
 
 export type Env = z.infer<typeof envSchema>;

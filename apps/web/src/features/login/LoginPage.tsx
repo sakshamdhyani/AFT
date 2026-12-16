@@ -11,7 +11,8 @@ export function LoginPage() {
   const login = useLogin();
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ login: '', password: '' });
+  const [form, setForm] = useState({ login: '', password: '', code: '' });
+  const [needCode, setNeedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
@@ -25,9 +26,16 @@ export function LoginPage() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    login.mutate(form, {
+    const { code, ...creds } = form;
+    login.mutate(needCode ? { ...creds, code } : creds, {
       onSuccess: () => navigate(from, { replace: true }),
-      onError: (err) => setError(err instanceof ApiError ? err.message : 'Login failed'),
+      onError: (err) => {
+        if (err instanceof ApiError && err.code === 'totp_required') {
+          setNeedCode(true);
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : 'Login failed');
+      },
     });
   };
 
@@ -57,8 +65,24 @@ export function LoginPage() {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
         </Field>
+        {needCode && (
+          <Field label="Code" hint="From your authenticator app, or one of your recovery codes.">
+            <Input
+              autoFocus
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label="Code"
+              value={form.code}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
+            />
+          </Field>
+        )}
         {error && <div className="form-error">{error}</div>}
-        <Button variant="primary" type="submit" disabled={login.isPending || !form.login || !form.password}>
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={login.isPending || !form.login || !form.password || (needCode && !form.code.trim())}
+        >
           {login.isPending ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>

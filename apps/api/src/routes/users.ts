@@ -22,7 +22,7 @@ import {
   userOut,
 } from './schemas.js';
 
-const userListOut = userOut.extend({ api_keys: z.number() });
+const userListOut = userOut.extend({ api_keys: z.number(), totp_enabled: z.boolean() });
 const userDetailOut = userOut.extend({
   permissions: z.array(sectionPermissionSchema),
   hidden_metrics: z.array(z.string()),
@@ -121,6 +121,7 @@ export const usersRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { 
       const rows = await deps.db
         .selectFrom('users')
         .select(userColumns.map((c) => `users.${c}` as const))
+        .select(sql<boolean>`users.totp_secret is not null`.as('totp_enabled'))
         .select((eb) =>
           eb
             .selectFrom('api_keys')
@@ -132,7 +133,11 @@ export const usersRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { 
         .where('users.deleted_at', 'is', null)
         .orderBy(sql`lower(users.login)`)
         .execute();
-      const items = rows.map((u) => ({ ...toUser(u as UserRow), api_keys: Number(u.api_keys ?? 0) }));
+      const items = rows.map((u) => ({
+        ...toUser(u as UserRow),
+        api_keys: Number(u.api_keys ?? 0),
+        totp_enabled: !!u.totp_enabled,
+      }));
       return { items, total: items.length };
     },
   );

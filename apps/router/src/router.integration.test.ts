@@ -416,6 +416,36 @@ describe.skipIf(!url)('click router (integration)', () => {
     expect(desk.action.type).toBe('html'); // the default flow's meta redirect
     expect((await api(`token=${token}&ip=203.0.113.7&user_agent=x`)).json().action).toEqual({ type: 'none' });
 
+    // Per-token limit (Phase 9.1): a second router allowing 2 calls a minute.
+    const limited = await buildRouter({
+      logger: false,
+      checks: { db: async () => true, redis: async () => false },
+      engine: {
+        config: cfg,
+        store: new MemoryStore(),
+        sink: { write: () => undefined },
+        dataDir: mkdtempSync(path.join(tmpdir(), 'aft-router-rate-')),
+        secret: 's3cret',
+        logSample: 0,
+        clickApiRate: 2,
+      },
+    });
+    const call = () =>
+      limited.inject({
+        method: 'GET',
+        url: `/click_api/v3?token=${token}&ip=198.51.100.9&user_agent=x`,
+        headers: { host: 'localhost' },
+      });
+    const minute = Math.floor(Date.now() / 60_000);
+    const hits = [];
+    for (let i = 0; i < 3; i++) hits.push(await call());
+    // The window is one clock minute; only check when the calls did not straddle its edge.
+    if (Math.floor(Date.now() / 60_000) === minute) {
+      expect(hits.map((x) => x.statusCode)).toEqual([200, 200, 429]);
+      expect(hits[2]!.headers['retry-after']).toBeDefined();
+    }
+    await limited.close();
+
     // JS script: only for campaigns set to it; the visitor is the caller.
     expect((await api('alias=main1')).statusCode).toBe(404);
     await pool.query(

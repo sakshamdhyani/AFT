@@ -43,6 +43,8 @@ export interface RouterOptions {
     rng?: () => number;
     /** Share of clicks whose routing explanation is logged when nobody watches (default 1%). */
     logSample?: number;
+    /** Click API calls per token per minute (0 = no limit; default 6000). */
+    clickApiRate?: number;
   };
 }
 
@@ -320,6 +322,21 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
    * (ip, user_agent, ... as parameters); `alias` = the JS tracking script, called from the
    * visitor's browser. Clicks are recorded like redirect-link clicks.
    */
+  // Fixed one-minute window per Click API token (docs/build/08 §6).
+  const apiRate = e?.clickApiRate ?? 6000;
+  const apiCalls = new Map<string, { minute: number; n: number }>();
+  const tokenAllowed = (token: string) => {
+    if (!apiRate) return true;
+    const minute = Math.floor(Date.now() / 60_000);
+    const c = apiCalls.get(token);
+    if (!c || c.minute !== minute) {
+      if (apiCalls.size > 10_000) apiCalls.clear();
+      apiCalls.set(token, { minute, n: 1 });
+      return true;
+    }
+    return ++c.n <= apiRate;
+  };
+
   async function handleClickApi(req: FastifyRequest, reply: FastifyReply, d: DomainCfg | null) {
     reply.header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow');
     const raw = {
@@ -342,6 +359,10 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     if (p.token) {
       campaign = await e!.config.campaignByToken(p.token);
       if (!campaign) return fail(401, 'unknown token');
+      if (!tokenAllowed(p.token)) {
+        reply.header('retry-after', 60 - new Date().getUTCSeconds());
+        return fail(429, 'rate limit for this token reached');
+      }
       if (!p.ip || !isIP(p.ip)) return fail(400, 'ip is required');
       headers = {
         'user-agent': p.user_agent ?? '',

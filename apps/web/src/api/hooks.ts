@@ -39,7 +39,7 @@ export const useBranding = () =>
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { login: string; password: string }) =>
+    mutationFn: (body: { login: string; password: string; code?: string }) =>
       api<Me>('/auth/login', { method: 'POST', body }),
     onSuccess: (me) => qc.setQueryData(keys.me, me),
   });
