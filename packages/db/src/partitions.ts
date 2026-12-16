@@ -38,6 +38,39 @@ export async function ensureClickPartitions(pool: pg.Pool, now = new Date(), ahe
   return created;
 }
 
+/** Monthly `conversions` partitions: last month … next month (`conversions_YYYY_MM`). */
+export async function ensureConversionPartitions(pool: pg.Pool, now = new Date()): Promise<string[]> {
+  const created: string[] = [];
+  for (let i = -1; i <= 1; i++) {
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
+    const name = `conversions_${from.toISOString().slice(0, 7).replace('-', '_')}`;
+    const exists = await pool.query('select 1 from pg_class where relname = $1', [name]);
+    if (exists.rowCount) continue;
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`create table ${name} (like conversions including defaults including constraints)`);
+      await client.query(
+        `with moved as (delete from conversions_default where created_at >= $1 and created_at < $2 returning *)
+         insert into ${name} overriding system value select * from moved`,
+        [from.toISOString(), to.toISOString()],
+      );
+      await client.query(
+        `alter table conversions attach partition ${name} for values from ('${from.toISOString()}') to ('${to.toISOString()}')`,
+      );
+      await client.query('commit');
+      created.push(name);
+    } catch (err) {
+      await client.query('rollback').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  return created;
+}
+
 /** Drops click partitions older than the retention setting; trims short-lived logs. */
 export async function retention(
   pool: pg.Pool,
@@ -59,6 +92,25 @@ export async function retention(
       dropped.push(name);
     }
   }
+  const convCutoff = addDays(now, -days).toISOString().slice(0, 7).replace('-', '_');
+  const convParts = await pool.query<{ name: string }>(
+    `select c.relname as name from pg_inherits i join pg_class c on c.oid = i.inhrelid join pg_class p on p.oid = i.inhparent
+     where p.relname = 'conversions' and c.relname ~ '^conversions_\\d{4}_\\d{2}$'`,
+  );
+  for (const { name } of convParts.rows) {
+    if (name.slice(12) < convCutoff) {
+      await pool.query(`drop table ${name}`);
+      dropped.push(name);
+    }
+  }
+  await pool.query('delete from conversion_keys where conversion_created_at < $1', [
+    addDays(now, -days).toISOString(),
+  ]);
+  await pool.query(`delete from postback_log where received_at < now() - interval '30 days'`);
+  await pool.query(`delete from s2s_postback_log where created_at < now() - interval '30 days'`);
+  await pool.query(
+    `delete from s2s_jobs where status <> 'pending' and updated_at < now() - interval '30 days'`,
+  );
   const logs = await pool.query(`delete from traffic_log where created_at < now() - interval '2 days'`);
   await pool.query('delete from traffic_log_watch where until < now()');
   return { dropped, logs: logs.rowCount ?? 0 };

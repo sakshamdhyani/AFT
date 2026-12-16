@@ -26,6 +26,8 @@ export interface RouterSettings {
   botIpList: boolean;
   emptyUaIsBot: boolean;
   statsEnabled: boolean;
+  /** Path key of the conversion postback endpoint, `/<key>/postback`. */
+  postbackKey: string;
 }
 
 /**
@@ -72,7 +74,7 @@ export class RouterConfig {
   }
 
   private async loadGlobal(): Promise<void> {
-    const [settings, domains, sigs, ranges] = await Promise.all([
+    const [settings, domains, sigs, ranges, rates] = await Promise.all([
       this.pool.query<{ key: string; value: unknown }>('select key, value from settings'),
       this.pool.query<DomainCfg>(
         `select id::text, name::text, allow_indexing, https_only, index_campaign_id::text, intercept_404, cloudflare_proxy
@@ -80,6 +82,9 @@ export class RouterConfig {
       ),
       this.pool.query<{ substring: string }>('select substring from bot_signatures'),
       this.pool.query<{ range: string }>('select range::text from bot_ip_ranges'),
+      this.pool.query<{ currency: string; rate: string }>(
+        'select trim(currency) as currency, rate_to_base::text as rate from exchange_rates',
+      ),
     ]);
     const s = Object.fromEntries(settings.rows.map((x) => [x.key, x.value])) as Record<string, unknown>;
     const aliases: Record<string, string> = {};
@@ -96,7 +101,10 @@ export class RouterConfig {
         skipBotCost: s['bots.skip_cost'] === true,
         globalUniqTtlH: 24,
         lpTokenTtlMin: Number(s['system.lp_token_ttl_min'] ?? 60) || 60,
+        baseCurrency: String(s['main.currency'] ?? 'USD').toUpperCase(),
+        rates: Object.fromEntries(rates.rows.map((r) => [r.currency.toUpperCase(), Number(r.rate)])),
       },
+      postbackKey: String(s['postback.key'] ?? ''),
       ignorePrefetch: s['main.ignore_prefetch'] !== false,
       landerPath: String(s['main.lander_path'] ?? '/lander'),
       botUaList: s['bots.extra_ua_list'] !== false,

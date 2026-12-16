@@ -116,7 +116,10 @@ export const catalogueRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
 
   const postbackUrl = async (req: FastifyRequest) => {
     const key = await getSetting(deps, 'postback.key', '');
-    const base = `${origin(req)}/${key}/postback`;
+    const base = `${trackerOrigin(deps, req)}/${key}/postback`;
+    const custom = await deps.pool.query<{ key: string }>(
+      `select key from conversion_types where not is_builtin and state = 'active' order by position, id`,
+    );
     return {
       url: `${base}?subid={subid}&status={status}&payout={payout}`,
       base,
@@ -124,7 +127,9 @@ export const catalogueRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
         subid: 'Click ID (sub ID) sent to the network',
         status: 'Conversion status',
         payout: 'Payout',
+        tid: 'Transaction ID (optional): one click can have many conversions',
       },
+      custom_status_params: custom.rows.map((c) => `${c.key}_status`),
     };
   };
 

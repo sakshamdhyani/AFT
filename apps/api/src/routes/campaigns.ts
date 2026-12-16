@@ -742,6 +742,7 @@ export const campaignRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
     url: z.string().trim().url().max(4000),
     method: z.enum(ENUMS.http_method).default('GET'),
     statuses: z.array(z.string().max(40)).min(1).max(20).default(['sale']),
+    status_map: z.record(z.string().max(40), z.string().max(100)).default({}),
     state: z.enum(ENUMS.entity_state).default('active'),
   });
 
@@ -751,8 +752,16 @@ export const campaignRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
     async (req, reply) => {
       const c = await campaignFor(deps, req.params.id, requireUser(req));
       const row = await deps.pool.query(
-        'insert into campaign_postbacks (campaign_id, url, method, statuses, state) values ($1, $2, $3, $4, $5) returning id::text, url, method, statuses, state',
-        [c.id, req.body.url, req.body.method, req.body.statuses, req.body.state],
+        `insert into campaign_postbacks (campaign_id, url, method, statuses, status_map, state) values ($1, $2, $3, $4, $5, $6)
+         returning id::text, url, method, statuses, status_map, state`,
+        [
+          c.id,
+          req.body.url,
+          req.body.method,
+          req.body.statuses,
+          JSON.stringify(req.body.status_map),
+          req.body.state,
+        ],
       );
       await audit(deps, req, {
         action: 'create',
@@ -776,9 +785,17 @@ export const campaignRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
       await campaignFor(deps, pb.rows[0].campaign_id, requireUser(req));
       const b = req.body;
       const row = await deps.pool.query(
-        `update campaign_postbacks set url = coalesce($2, url), method = coalesce($3, method), statuses = coalesce($4, statuses), state = coalesce($5, state)
-       where id = $1 returning id::text, url, method, statuses, state`,
-        [req.params.id, b.url ?? null, b.method ?? null, b.statuses ?? null, b.state ?? null],
+        `update campaign_postbacks set url = coalesce($2, url), method = coalesce($3, method), statuses = coalesce($4, statuses), state = coalesce($5, state),
+         status_map = coalesce($6::jsonb, status_map)
+       where id = $1 returning id::text, url, method, statuses, status_map, state`,
+        [
+          req.params.id,
+          b.url ?? null,
+          b.method ?? null,
+          b.statuses ?? null,
+          b.state ?? null,
+          b.status_map ? JSON.stringify(b.status_map) : null,
+        ],
       );
       await audit(deps, req, {
         action: 'update',

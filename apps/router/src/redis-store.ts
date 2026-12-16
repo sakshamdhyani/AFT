@@ -33,6 +33,10 @@ export class RedisStore implements ClickStore {
     return Number((await this.redis.get(key)) ?? 0) || 0;
   }
 
+  async setCount(key: string, value: number, ttlSec: number): Promise<void> {
+    await this.redis.set(key, String(value), 'EX', ttlSec);
+  }
+
   async putJson(key: string, value: unknown, ttlSec: number): Promise<void> {
     await this.redis.set(key, JSON.stringify(value), 'EX', ttlSec);
   }

@@ -6,3 +6,6 @@ export * from './redis.js';
 export type * from './types.js';
 export * from './ingest.js';
 export * from './partitions.js';
+export * from './conversions.js';
+export * from './currency.js';
+export * from './s2s.js';

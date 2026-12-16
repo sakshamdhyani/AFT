@@ -37,6 +37,17 @@ export interface EngineSettings {
   skipBotCost: boolean;
   globalUniqTtlH: number;
   lpTokenTtlMin: number;
+  /** Base currency and base units per 1 unit of other currencies (campaign cost in another currency). */
+  baseCurrency?: string;
+  rates?: Record<string, number>;
+}
+
+/** Converts a campaign-currency amount to the base currency; unknown rates leave it as is. */
+export function costToBase(amount: number, currency: string, s: EngineSettings): number {
+  const cur = currency.trim().toUpperCase();
+  if (!amount || !s.baseCurrency || cur === s.baseCurrency) return amount;
+  const rate = s.rates?.[cur];
+  return rate ? amount * rate : amount;
 }
 
 export interface EngineDeps {
@@ -648,7 +659,10 @@ async function finish(
   click.cost =
     click.is_bot && deps.settings.skipBotCost
       ? 0
-      : Math.round(clickCost(c, ctx.params, click.is_unique_campaign) * 1e6) / 1e6;
+      : Math.round(
+          costToBase(clickCost(c, ctx.params, click.is_unique_campaign), c.cost.currency, deps.settings) *
+            1e6,
+        ) / 1e6;
   if (c.bindMode !== 'off' && b.flow)
     await deps.store.setBinding(c.id, ctx.visitorKey, b, c.uniq.ttlH * 3600);
   if (!collect) ctx.log.push('Collect clicks is off: click not recorded');

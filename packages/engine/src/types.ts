@@ -215,6 +215,8 @@ export interface ClickStore {
   /** INCR with expiry on first use; returns the new value. */
   incr(key: string, ttlSec: number | null): Promise<number>;
   get(key: string): Promise<number>;
+  /** Sets a counter (offer cap counts synced from PostgreSQL). */
+  setCount(key: string, value: number, ttlSec: number): Promise<void>;
   /** Small JSON blobs with expiry (LP click context). */
   putJson(key: string, value: unknown, ttlSec: number): Promise<void>;
   getJson<T>(key: string): Promise<T | null>;

@@ -52,6 +52,10 @@ export class MemoryStore implements ClickStore {
     return typeof v === 'number' ? v : 0;
   }
 
+  async setCount(key: string, value: number, ttlSec: number): Promise<void> {
+    this.put(key, value, ttlSec);
+  }
+
   async putJson(key: string, value: unknown, ttlSec: number): Promise<void> {
     this.put(key, value, ttlSec);
   }

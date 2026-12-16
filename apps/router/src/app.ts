@@ -95,6 +95,13 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     routerOptions: { maxParamLength: 2048 },
   });
 
+  // Postbacks may arrive form-encoded or as plain text; keep the raw string.
+  app.addContentTypeParser(
+    ['application/x-www-form-urlencoded', 'text/plain'],
+    { parseAs: 'string', bodyLimit: 65_536 },
+    (_req, body, done) => done(null, body),
+  );
+
   app.get('/healthz', async () => ({ status: 'ok' }));
   app.get('/readyz', async (_req, reply) => {
     const [db, redis] = await Promise.all([opts.checks.db(), opts.checks.redis()]);
@@ -281,6 +288,52 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     return send(req, reply, r.response, null, String(req.headers['user-agent'] ?? ''));
   }
 
+  /**
+   * Conversion postback (docs/build/05 §1): queued for the worker and answered at once with
+   * 200 "OK" (or the `return` param) so networks do not retry. A wrong key answers 404.
+   */
+  async function handlePostback(req: FastifyRequest, reply: FastifyReply, key: string) {
+    const url = new URL(req.url, 'http://x');
+    const params: Record<string, string> = {};
+    for (const [k, v] of url.searchParams) params[k] = v;
+    let body: string | undefined;
+    if (typeof req.body === 'string') {
+      body = req.body;
+      const trimmed = body.trim();
+      if (trimmed.startsWith('{')) {
+        try {
+          for (const [k, v] of Object.entries(JSON.parse(trimmed) as Record<string, unknown>))
+            params[k] = typeof v === 'string' ? v : JSON.stringify(v);
+        } catch {
+          // not JSON: treated as form data below
+        }
+      } else for (const [k, v] of new URLSearchParams(trimmed)) params[k] = v;
+    } else if (req.body && typeof req.body === 'object') {
+      body = JSON.stringify(req.body);
+      for (const [k, v] of Object.entries(req.body as Record<string, unknown>))
+        params[k] = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
+    }
+    const expected = e!.config.settings.postbackKey;
+    const badKey = !expected || key !== expected;
+    e!.sink.write({
+      t: 'pb',
+      at: new Date().toISOString(),
+      ip: req.ip ?? null,
+      method: req.method,
+      query: url.search.slice(1),
+      body: body?.slice(0, 8000),
+      params,
+      badKey: badKey || undefined,
+    });
+    if (badKey) return notFound(reply);
+    const ret = params.return;
+    return reply
+      .status(200)
+      .type('text/plain; charset=utf-8')
+      .header('x-content-type-options', 'nosniff')
+      .send(ret ? ret.slice(0, 200) : 'OK');
+  }
+
   async function handle(req: FastifyRequest, reply: FastifyReply) {
     const d = domainFor(req);
     const url = new URL(req.url, 'http://x');
@@ -295,6 +348,9 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
       return reply.type('text/plain').send(`User-agent: *\n${d?.allow_indexing ? 'Allow' : 'Disallow'}: /\n`);
     }
     if (p === '/admin' || p.startsWith('/admin/')) return notFound(reply);
+
+    const pb = /^\/([^/]{1,64})\/postback\/?$/.exec(p);
+    if (pb) return handlePostback(req, reply, pb[1]!);
 
     const q = req.query as Record<string, string>;
     if (p === '/' && q._lp && q._token) return handleLp(req, reply, q._token);

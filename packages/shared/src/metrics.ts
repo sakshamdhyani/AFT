@@ -93,6 +93,8 @@ const sumCol = (c: string) => `sum(${c})`;
 const sumConv = (k: string) => `coalesce((conv->>'${k}')::bigint, 0)`;
 const sumRev = (k: string) => `coalesce((revenue->>'${k}')::numeric, 0)`;
 const SAFE_KEY = /^[a-z][a-z0-9_]*$/;
+/** Rollup revenue key for CPC offer payouts (not a conversion type). */
+export const CPC_KEY = 'cpc';
 
 const BUCKETS: { bucket: string; key: string; label: string }[] = [
   { bucket: 'confirmed', key: 'revenue_confirmed', label: 'Revenue (confirmed)' },
@@ -137,12 +139,20 @@ function baseMetrics(types: ConversionTypeInfo[]): MetricDef[] {
     n('lp_clicks', 'LP clicks', sumCol('lp_clicks')),
     n('conversions', 'Conv.', sumOf(safe.filter((t) => t.in_conversions).map((t) => sumConv(t.key)))),
     m('cost', 'Cost', sumCol('cost'), 2),
-    m('revenue_all', 'Revenue (all)', sumOf(safe.filter((t) => t.in_revenue).map((t) => sumRev(t.key)))),
+    m(
+      'revenue_all',
+      'Revenue (all)',
+      sumOf([...safe.filter((t) => t.in_revenue).map((t) => sumRev(t.key)), sumRev(CPC_KEY)]),
+    ),
     ...BUCKETS.map((b) =>
       m(
         b.key,
         b.label,
-        sumOf(safe.filter((t) => t.in_revenue && t.revenue_bucket === b.bucket).map((t) => sumRev(t.key))),
+        sumOf([
+          ...safe.filter((t) => t.in_revenue && t.revenue_bucket === b.bucket).map((t) => sumRev(t.key)),
+          // Payout of CPC offers is counted on each click as confirmed revenue.
+          ...(b.bucket === 'confirmed' ? [sumRev(CPC_KEY)] : []),
+        ]),
       ),
     ),
   ];

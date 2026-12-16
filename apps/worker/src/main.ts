@@ -4,6 +4,10 @@ import {
   createPool,
   createRedis,
   ensureClickPartitions,
+  ensureConversionPartitions,
+  refreshRates,
+  retryPostbacks,
+  sendDueS2s,
   ingestSpill,
   pingDb,
   pingRedis,
@@ -12,7 +16,9 @@ import {
 
 /**
  * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
- * queue into PostgreSQL every second, keeps daily click partitions ahead, trims old data.
+ * and postback queue into PostgreSQL every second, sends S2S postbacks, retries postbacks
+ * that arrived before their click, refreshes currency rates, keeps partitions ahead and
+ * trims old data.
  */
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
@@ -35,9 +41,35 @@ async function ingestTick() {
   }
 }
 
-async function hourly() {
+let sending = false;
+async function s2sTick() {
+  if (sending) return;
+  sending = true;
   try {
-    const created = await ensureClickPartitions(pool);
+    const r = await sendDueS2s(pool, { allowPrivate: config.S2S_ALLOW_PRIVATE });
+    if (r.sent || r.retry || r.failed) logger.info(r, 'S2S postbacks');
+    const p = await retryPostbacks(pool);
+    if (p.done || p.dropped) logger.info(p, 'postback retries');
+  } catch (err) {
+    logger.error({ err }, 'S2S / retry loop failed');
+  } finally {
+    sending = false;
+  }
+}
+
+async function rates() {
+  try {
+    const n = await refreshRates(pool);
+    if (n) logger.info({ rates: n }, 'currency rates updated');
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : err }, 'currency rates not updated');
+  }
+}
+
+async function hourly() {
+  await rates();
+  try {
+    const created = [...(await ensureClickPartitions(pool)), ...(await ensureConversionPartitions(pool))];
     const r = await retention(pool);
     logger.info({ created, ...r }, 'partitions and retention');
   } catch (err) {
@@ -55,13 +87,14 @@ await hourly();
 await heartbeat();
 const timers = [
   setInterval(() => void ingestTick(), 1000),
+  setInterval(() => void s2sTick(), 2000),
   setInterval(() => void hourly(), 3_600_000),
   setInterval(() => void heartbeat(), 30_000),
 ];
 
 const shutdown = async () => {
   timers.forEach(clearInterval);
-  while (ingesting) await new Promise((r) => setTimeout(r, 50));
+  while (ingesting || sending) await new Promise((r) => setTimeout(r, 50));
   await pool.end();
   redis.disconnect();
   process.exit(0);

@@ -48,6 +48,20 @@ if (!geo.loaded.city)
     'No geo database in DATA_DIR/geo: country, region and city stay empty until one is added (Phase 6)',
   );
 
+// Offer cap counts are kept by the worker in offer_caps; copy recent days into the click store.
+async function syncCaps() {
+  try {
+    const r = await pool.query<{ offer_id: string; day: string; count: number }>(
+      `select offer_id::text, day::text, count from offer_caps where day >= current_date - 1`,
+    );
+    for (const c of r.rows) await store.setCount(`cap:${c.offer_id}:${c.day}`, c.count, 3 * 86_400);
+  } catch (err) {
+    logger.warn({ err }, 'offer cap sync failed');
+  }
+}
+await syncCaps();
+const capTimer = setInterval(() => void syncCaps(), 5000);
+
 const app = await buildRouter({
   logger,
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
@@ -57,6 +71,7 @@ const app = await buildRouter({
 const shutdown = async () => {
   await app.close();
   routerConfig.stop();
+  clearInterval(capTimer);
   sink.close();
   await pool.end();
   redis.disconnect();

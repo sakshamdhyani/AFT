@@ -143,7 +143,7 @@ export const campaigns: EntityDef = {
         title_as_keyword: z.boolean(),
         send_query: z.boolean(),
       }),
-      parameters: z.record(z.enum(PARAM_KEYS as [string, ...string[]]), paramDef),
+      parameters: z.partialRecord(z.enum(PARAM_KEYS as [string, ...string[]]), paramDef),
       notes: z.string().max(10_000).nullable(),
       state: z.enum(ENUMS.entity_state),
     })

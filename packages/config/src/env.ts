@@ -18,6 +18,11 @@ export const envSchema = z.object({
   ROUTER_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
   /** Public tracker origin for campaign links when no domain is set, e.g. https://track.example.com. */
   TRACKER_URL: z.string().url().optional(),
+  /** Let S2S postbacks reach private and loopback addresses (development only). */
+  S2S_ALLOW_PRIVATE: z
+    .enum(['true', 'false', '1', '0'])
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
   ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
 });
 

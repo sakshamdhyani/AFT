@@ -9,7 +9,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 1 | Auth, users, app shell | Login, sessions, roles, sidebar layout, branding | 9 | Completed | 2026-12-16 | 2026-12-16 | Setup wizard, sessions + CSRF, lockout, API keys, permissions, audit, shell, Users page; 44 tests pass |
 | 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | Completed | 2026-12-16 | 2026-12-16 | Grid engine on hourly rollups, CRUD for the 4 entities, groups, archive API, ZIP uploads with zip-slip checks, DataGrid UI; 66 tests pass |
 | 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Completed | 2026-12-16 | 2026-12-16 | Click engine (30 filter types, 9 redirect types, macros, caps, bindings), router, ingest worker, campaign editor with flows and traffic log; 106 tests pass |
-| 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Pending | | | |
+| 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Completed | 2026-12-16 | 2026-12-16 | Postback endpoint, conversion processor (duplicates, tids, transitions, revenue, cost override, rollups, caps), S2S queue with retries, ECB rates, CPC revenue, settings and maintenance pages; 120 tests pass |
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Pending | | | |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Pending | | | |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Pending | | | |
@@ -78,6 +78,21 @@ Not covered yet: previews of local landings open on the tracker host, which the 
 
 Checked in the browser against live clicks sent through the router: bot and curl requests hit the forced 404 flow, a keyword flow redirected with macros, mobile clicks went to the landing and on to the offer via the LP token, flow stats and the campaigns grid updated from the worker, and the traffic log explained each decision.
 
+## Phase 4 task status
+
+| id | Task | Status | Notes |
+|---|---|---|---|
+| 4.1 | Migration 0009: conversions (monthly partitions), conversion keys, postback and S2S logs, S2S job queue, postback retry set | Done | `jsonb_num_add` merges conversion and revenue maps in the rollups |
+| 4.2 | Postback endpoint on the router | Done | `/<key>/postback`, GET or POST (form or JSON), `return` text, wrong key 404 and logged |
+| 4.3 | Conversion processor | Done | Aliases, status training params and custom statuses; duplicate, update and transition rules; tid for many conversions per click; payout from param or offer; currency to base; cost override by campaign model; rollups at conversion and click hour; offer caps; click sub ids updated from the postback |
+| 4.4 | S2S postbacks | Done | Traffic source and campaign postbacks with status renaming; queue with 5 attempts and backoff; every attempt logged |
+| 4.5 | Currency | Done | ECB rates every 12 h, cross-computed to the base currency; click cost and revenue stored in base |
+| 4.6 | Offer caps and CPC payout | Done | Router syncs cap counts from the database every 5 s; CPC offer payout counted as revenue on each click |
+| 4.7 | API | Done | Conversion types, postback URL and aliases, key rotation, custom metrics with formula check, conversion import, postback and S2S logs |
+| 4.8 | Web pages | Done | Settings: Conversion types, Postback URL, Custom metrics. Maintenance: Import conversions, Logs. S2S status pickers list custom statuses |
+
+Checked in the browser and with real postbacks through the router: lead then sale upgraded one conversion, a POST postback answered the `return` text, an unknown status and an unknown subid were logged, a wrong key returned 404, S2S postbacks reached a local receiver with the status renamed, a new FTD status and a `aff_click` alias worked on the next postback, EUR payout converted at the live ECB rate, and an import updated, skipped and rejected rows as expected. The campaigns grid showed the new revenue and profit.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -94,6 +109,11 @@ Checked in the browser against live clicks sent through the router: bot and curl
 - Phase 3: Click API v3 and the `/js/aft.js` tracking script are deferred to Phase 7; CPC-payout revenue on click and cost currency conversion to Phase 4.
 - Phase 3: load test not run yet (Phase 9).
 - Phase 3: a relative `DATA_DIR` is resolved from the repository root so the api, router and worker share one folder.
+- Phase 4: postbacks travel through the same spill files as clicks and are processed after the batch's clicks are stored; S2S sends and postback retries use PostgreSQL queue tables instead of Redis.
+- Phase 4: CPC offer payout is counted as revenue on each click under its own rollup key (`cpc`), included in Revenue and Revenue (confirmed).
+- Phase 4: offer cap counts live in the `offer_caps` table and the router syncs them every 5 s, so counts can trail by a few seconds.
+- Phase 4: S2S postbacks to private or local addresses are blocked unless `S2S_ALLOW_PRIVATE=true`.
+- Phase 4: conversion sync to ad platforms (Facebook, Google, TikTok) and cost import are left for Phase 8; the custom metrics page arrived here instead of Phase 5 because conversion types feed it.
 
 ## Log
 - 2026-12-16: Plan and docs completed.
@@ -102,3 +122,4 @@ Checked in the browser against live clicks sent through the router: bot and curl
 - 2026-12-16 (Phase 0 note): Local setup still needs `npm run db:setup` (PostgreSQL superuser password) and a native Redis (Memurai or WSL).
 - 2026-12-16: Phase 2 completed: API tests for CRUD, grid math, scope, hidden metrics, bulk, archive and ZIP safety; checked in the browser (offer edit with validation, columns, totals and profit colours, landing editor, source templates, network postback URL, archive).
 - 2026-12-16: Phase 3 completed: engine, router and API tests (106 pass); verified in the browser with live clicks (forced bot flow, keyword redirect, landing to offer, flow stats, traffic log).
+- 2026-12-16: Phase 4 completed: 120 tests pass; verified with real postbacks, S2S delivery to a local receiver, a custom status, aliases, EUR conversion and CSV import.
