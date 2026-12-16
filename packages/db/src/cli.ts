@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { env } from '@aft/config';
 import { createPool } from './client.js';
 import { migrate, resetSchema } from './migrate.js';
+import { reconcileRollups } from './reconcile.js';
 import { seed } from './seed.js';
 
 const cmd = process.argv[2];
@@ -46,8 +47,21 @@ async function main() {
         console.log(token);
         break;
       }
+      case 'reconcile': {
+        // Rollups vs raw clicks and conversions, last N days (default 3).
+        const days = Number(process.argv[3] ?? 3);
+        const from = new Date(Date.now() - days * 86_400_000);
+        const m = await reconcileRollups(pool, { from });
+        for (const x of m)
+          console.log(
+            `${x.table} ${x.hour} campaign ${x.campaign_id} ${x.metric}: raw ${x.raw}, rollup ${x.rollup}`,
+          );
+        log(m.length ? `${m.length} mismatches` : `rollups match raw data for the last ${days} days`);
+        if (m.length) process.exitCode = 1;
+        break;
+      }
       default:
-        console.error('usage: cli.ts <migrate|seed|reset|setup-token>');
+        console.error('usage: cli.ts <migrate|seed|reset|setup-token|reconcile [days]>');
         process.exitCode = 2;
     }
   } finally {

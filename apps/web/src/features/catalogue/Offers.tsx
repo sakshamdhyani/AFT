@@ -292,6 +292,7 @@ function OfferEditor({ id, onClose }: EditorProps) {
                 <div className="inline-form">
                   <Input
                     type="number"
+                    aria-label="Payout"
                     min={0}
                     step="0.01"
                     value={form.payout}

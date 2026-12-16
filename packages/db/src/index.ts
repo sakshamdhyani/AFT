@@ -15,5 +15,6 @@ export * from './domains.js';
 export * from './geo-update.js';
 export * from './jobs.js';
 export * from './delete-stats.js';
+export * from './reconcile.js';
 export * from './updates.js';
 export * from './integrations/index.js';

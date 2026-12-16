@@ -35,5 +35,7 @@ jobs:
       - run: shellcheck deploy/aft deploy/install.sh
       - run: npm run build
       - run: npm test
-      - name: Migrate and seed (CLI)
-        run: npm run db:migrate && npm run db:seed
+      - name: Migrate, seed and reconcile (CLI)
+        run: npm run db:migrate && npm run db:seed && npx tsx --conditions=@aft/source packages/db/src/cli.ts reconcile 30
+      - name: End-to-end (panel, API, router, worker in Chromium)
+        run: npx playwright install --with-deps chromium && npm run e2e

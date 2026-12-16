@@ -28,10 +28,12 @@
     "db:migrate": "npm run migrate -w @aft/db",
     "db:seed": "npm run seed -w @aft/db",
     "db:reset": "npm run reset -w @aft/db",
-    "check:services": "node scripts/check-services.mjs"
+    "check:services": "node scripts/check-services.mjs",
+    "e2e": "tsx --conditions=@aft/source --env-file-if-exists=.env e2e/prepare.ts && playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",

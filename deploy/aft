@@ -9,6 +9,7 @@
 #   aft update [VERSION] [--tarball FILE] [--no-backup]
 #                              install a release (default: the latest), migrate, restart; rolls back
 #                              to the previous release when it is not healthy within 2 minutes
+#   aft reconcile [DAYS]       check that report totals match the raw clicks and conversions (default 3 days)
 #   aft restart | logs [api|router|worker] | version
 #
 # Paths can be overridden for tests: AFT_ENV_FILE, AFT_HOME, AFT_BACKUP_DIR, AFT_KEEP, AFT_NO_SYSTEMD=1.
@@ -360,6 +361,7 @@ case "${1:-}" in
   update) shift; cmd_update "$@" ;;
   restart) systemd restart aft.target && load_env && wait_healthy && info "restarted" ;;
   logs) shift; cmd_logs "$@" ;;
+  reconcile) shift; load_env; db_cli reconcile "${1:-3}" ;;
   version) basename "$(readlink "$CURRENT" 2>/dev/null || echo none)" ;;
   *)
     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
