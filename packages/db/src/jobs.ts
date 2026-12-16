@@ -73,6 +73,7 @@ export const JOB_SCHEDULE: Record<string, { label: string; every: number }> = {
   s2s: { label: 'S2S postbacks and retries', every: 2 },
   exports: { label: 'Report exports', every: 3 },
   domains: { label: 'Domain checks', every: 15 },
+  integrations: { label: 'Integrations (costs and conversions)', every: 10 },
   geo: { label: 'Geo database updates', every: 3600 },
   rates: { label: 'Currency rates', every: 3600 },
   maintenance: { label: 'Partitions and retention', every: 3600 },

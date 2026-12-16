@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { enqueueIntegrationConversions } from './integrations/index.js';
 import { renderMacros, subidTime, wallTime } from '@aft/engine';
 import { loadRates, toBase, type Rates } from './currency.js';
 import { Rollup, type RollupDims } from './ingest.js';
@@ -472,11 +473,26 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
         campaignName: camp?.name ?? '',
       });
     }
+    // Ad platform conversion APIs (05 §7): accounts whose event map has this status.
+    const sinks = typeChanged
+      ? await enqueueIntegrationConversions(client, {
+          convId,
+          convAt: convCreatedAt,
+          subid: click.subid,
+          typeKey: type.key,
+          campaignId: click.campaign_id,
+        })
+      : 0;
     await client.query('commit');
     const verb = result === 'created' ? 'Created' : `Updated from ${prev!.type_key}`;
     return {
       result,
-      message: [`${verb}: ${type.key}, revenue ${revenue}`, ...notes, s2s ? `${s2s} S2S queued` : '']
+      message: [
+        `${verb}: ${type.key}, revenue ${revenue}`,
+        ...notes,
+        s2s ? `${s2s} S2S queued` : '',
+        sinks ? `${sinks} queued for ad platforms` : '',
+      ]
         .filter(Boolean)
         .join('; '),
       subid,

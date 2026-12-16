@@ -12,6 +12,7 @@ import {
   PrivacySettingsPage,
   SystemSettingsPage,
 } from '../features/settings/GeneralSettingsPages';
+import { IntegrationAccountsPage, IntegrationsPage } from '../features/integrations/IntegrationsPage';
 import { PlaceholderPage } from '../features/placeholder/PlaceholderPage';
 import { TrafficSourcesPage } from '../features/catalogue/TrafficSources';
 import { AffiliateNetworksPage } from '../features/catalogue/AffiliateNetworks';
@@ -183,6 +184,16 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/delete_stats': (
     <AdminOnly>
       <DeleteStatsPage />
+    </AdminOnly>
+  ),
+  '/integrations': (
+    <AdminOnly>
+      <IntegrationsPage />
+    </AdminOnly>
+  ),
+  '/integrations/:provider': (
+    <AdminOnly>
+      <IntegrationAccountsPage />
     </AdminOnly>
   ),
   '/maintenance/update': (

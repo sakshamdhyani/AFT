@@ -21,13 +21,15 @@ import {
   purgeArchive,
   runGeoUpdates,
   checkLatestRelease,
+  runDueCostSyncs,
+  sendDueIntegrations,
 } from '@aft/db';
 
 /**
  * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
  * and postback queue into PostgreSQL every second, sends S2S postbacks, retries postbacks
  * that arrived before their click, writes report exports, refreshes currency rates, checks domains (DNS and
- * certificates), keeps geo databases up to date, keeps partitions ahead and trims old data.
+ * certificates), imports ad platform costs and sends conversions to ad platforms, keeps geo databases up to date, keeps partitions ahead and trims old data.
  */
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
@@ -77,6 +79,25 @@ async function s2sTick() {
     logger.error({ err }, 'S2S / retry loop failed');
   } finally {
     sending = false;
+  }
+}
+
+let integrating = false;
+async function integrationTick() {
+  if (integrating) return;
+  integrating = true;
+  try {
+    const { costs, sent } = await jobs.track('integrations', async () => ({
+      costs: await runDueCostSyncs(pool, { key: geoKey }),
+      sent: await sendDueIntegrations(pool, { key: geoKey }),
+    }));
+    if (costs.synced) logger.info({ synced: costs.synced }, 'integration costs imported');
+    for (const f of costs.failed) logger.warn(f, 'integration cost import failed');
+    if (sent.sent || sent.retry || sent.failed) logger.info(sent, 'conversions sent to ad platforms');
+  } catch (err) {
+    logger.error({ err }, 'integration loop failed');
+  } finally {
+    integrating = false;
   }
 }
 
@@ -180,6 +201,7 @@ const timers = [
   setInterval(() => void s2sTick(), 2000),
   setInterval(() => void exportTick(), 3000),
   setInterval(() => void domainTick(), 15_000),
+  setInterval(() => void integrationTick(), 10_000),
   setInterval(() => void geoTick(true), 5000),
   setInterval(() => void hourly(), 3_600_000),
   setInterval(() => void heartbeat(), 30_000),
@@ -187,7 +209,8 @@ const timers = [
 
 const shutdown = async () => {
   timers.forEach(clearInterval);
-  while (ingesting || sending || exporting || checkingDomains) await new Promise((r) => setTimeout(r, 50));
+  while (ingesting || sending || exporting || checkingDomains || integrating)
+    await new Promise((r) => setTimeout(r, 50));
   await jobs.flush(pool).catch(() => undefined);
   await pool.end();
   redis.disconnect();

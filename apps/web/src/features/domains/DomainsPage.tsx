@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleHelp, Pencil, RefreshCw, RotateCw, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { DnsAutoCreate } from '../integrations/IntegrationsPage';
 import { api } from '../../api/client';
 import { errorText, fieldErrors, useGroups, useOptions } from '../../api/entities';
 import { useCurrentUser } from '../../app/AppRoutes';
@@ -789,6 +790,7 @@ function DnsHelp({
           ? 'With the Cloudflare proxy on, set SSL/TLS to Flexible or Full. AFT checks the domain through Cloudflare.'
           : 'AFT checks DNS every few minutes, then issues a free Let’s Encrypt certificate automatically. DNS changes can take up to a few hours.'}
       </p>
+      <DnsAutoCreate names={names} />
     </div>
   );
 }

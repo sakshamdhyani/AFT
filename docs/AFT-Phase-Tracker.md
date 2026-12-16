@@ -13,7 +13,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Completed | 2026-12-16 | 2026-12-16 | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Completed | 2026-12-16 | 2026-12-16 | Domains page and checks, Caddy on-demand TLS with the ask endpoint, DB-IP and IP2Location geo DBs with field sources, geo profiles, release tarball and workflow, `install.sh`, `aft` CLI with backup and restore; 148 tests pass. Real certificate issuance and a VPS install still to be tried on a server |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Completed | 2026-12-16 | 2026-12-16 | Settings (Main, Bot lists, System, Privacy, Branding), Status and `/metrics`, Logs (System, Traffic, Audit with CSV), Archive, Simulate traffic, Delete statistics, Update AFT with rollback, Click API v3, JS script, Node and PHP clients, global search; 160 tests pass. `aft update` from the panel still to try on a server |
-| 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Pending | | | |
+| 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Completed | 2026-12-16 | 2026-12-17 | Integrations page and accounts (encrypted credentials, proxy, status), cost import from Facebook, Google Ads and TikTok spread exactly over clicks, conversions to Facebook CAPI, Google Ads (Data Manager API) and TikTok Events API with retries, Cloudflare and Namecheap A records; 169 tests pass. Real platform accounts still to try |
 | 9 | Hardening and launch | Security, performance, tests, docs, release | 10 | Pending | | | |
 
 **Total:** about 156 developer-days. MVP cut: about 100.
@@ -140,6 +140,19 @@ Checked in the browser: adding three domains (one IDN) with the DNS help, the do
 
 The PHP client was written without a PHP runtime here; it has not been run yet.
 
+## Phase 8 task status
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 8.1 | Integration framework | Done | `integration_accounts` (credentials AES-256-GCM, never returned), `cost_imports`, `integration_jobs`; worker loop every 10 s; status, last error, next update; one HTTP proxy for "Use proxy" accounts; Integrations page, platform pages, connect modal, campaign Integrations tab |
+| 8.2 | Facebook costs | Done | Marketing API insights by campaign and advertiser-zone hour, last 3 days re-read each run, converted to the base currency; spend per (ad campaign ID, hour) is split over the matching clicks and the rollups get the exact difference; spend without clicks is kept and shown |
+| 8.3 | Facebook Conversions API | Done | Event map per status, `fbc` from the click's fbclid, hashed external ID (the subid), IP and user agent, event ID for deduplication, test event code; 5 tries with backoff; every attempt in the S2S log as `integration:<id>` |
+| 8.4 | Google Ads | Done | Costs through Google Ads API `searchStream` (developer token needed); offline conversions through the Data Manager API `events:ingest` with the gclid, since Google closed Google Ads API conversion upload to new users on 2026-06-15 |
+| 8.5 | TikTok | Done | Costs from the hourly integrated report; conversions to the Events API 2.0 (`event/track`, web pixel) with the ttclid |
+| 8.6 | Cloudflare and Namecheap | Done | Create or update the A record of a domain from the domain dialog or the account page; Namecheap keeps every other host record and the mail setting |
+
+Not tried against real platform accounts yet: each integration is tested with recorded-style fake answers.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -178,6 +191,10 @@ The PHP client was written without a PHP runtime here; it has not been run yet.
 - Phase 7: the latest-release info lives in a new `app_state` table, not in settings, so the daily check does not reload router configs.
 - Phase 7: Delete statistics widens the period to whole UTC hours (rollups are hourly); half-hour time zones lose or keep up to 30 minutes at each end, and the confirmation shows the exact range.
 - Phase 7: Click API rate limiting per token is not built yet.
+- Phase 8: credentials are stored as encrypted text (`v1.<iv>.<tag>.<data>`) instead of bytea, like the geo DB tokens.
+- Phase 8: Google Ads conversions use the Data Manager API instead of the Google Ads API `uploadClickConversions` (closed to new adopters since 2026-06-15).
+- Phase 8: imported spend replaces the cost of the clicks that carry the platform's campaign ID (Ad campaign ID parameter); spend with no such click is stored under campaign 0 and shown on the account, not added to a campaign.
+- Phase 8: the proxy is one setting for all integrations instead of one per account.
 
 ## Log
 - 2026-12-16: Plan and docs completed.
@@ -191,3 +208,4 @@ The PHP client was written without a PHP runtime here; it has not been run yet.
 - 2026-12-16: Moved development to macOS (Homebrew PostgreSQL 16 and Redis).
 - 2026-12-16: Phase 6 completed: 148 tests pass; release tarball run locally, backup and restore drill passed, pages checked in the browser. Still to try on a real server: certificate issuance and `install.sh`.
 - 2026-12-16: Phase 7 completed: 160 tests pass; new pages checked in the browser. Still to try on a server: the panel-driven `aft update` and the PHP client.
+- 2026-12-17: Phase 8 completed: 169 tests pass; Integrations pages checked in the browser. Real ad accounts still to connect.

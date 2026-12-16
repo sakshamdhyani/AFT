@@ -2490,3 +2490,64 @@ kbd {
   border-radius: 3px;
   background: var(--panel);
 }
+
+/* Integrations (Phase 8) */
+.text-success {
+  color: var(--success);
+}
+.text-warning {
+  color: var(--warning);
+}
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+}
+.integration-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.integration-card:hover {
+  border-color: var(--primary);
+}
+.integration-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.integration-card-head .badge {
+  margin-left: auto;
+}
+.integration-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+}
+.integration-card-foot .muted {
+  margin-left: auto;
+}
+.event-map .input {
+  height: 28px;
+}
+.dns-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}

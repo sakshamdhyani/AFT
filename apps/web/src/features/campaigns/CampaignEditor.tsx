@@ -17,6 +17,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client';
 import { errorText, fieldErrors, type Entity } from '../../api/entities';
 import { useCurrentUser } from '../../app/AppRoutes';
+import { CampaignIntegrations } from '../integrations/CampaignIntegrations';
 import {
   Checkbox,
   CodeTabs,
@@ -484,10 +485,7 @@ export function CampaignEditorPage() {
                 )}
                 {tab === 'tracking' && <TrackingTab form={form} set={set} links={links.data} isNew={isNew} />}
                 {tab === 'integrations' && (
-                  <p className="muted">
-                    Facebook, Google Ads and TikTok cost and conversion sync arrive with Integrations (Phase
-                    8). Accounts you connect there will be linked to campaigns here.
-                  </p>
+                  <CampaignIntegrations campaignId={isNew ? null : id!} isAdmin={me.user.role === 'admin'} />
                 )}
                 {tab === 'parameters' && templates.data && (
                   <>

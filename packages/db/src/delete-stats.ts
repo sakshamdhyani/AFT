@@ -71,7 +71,15 @@ export async function deleteStatistics(pool: pg.Pool, input: DeleteStatsInput): 
         `delete from s2s_jobs where status = 'pending' and conversion_id = any($1::bigint[])`,
         [convs.rows.map((c) => c.id)],
       );
+      await client.query(
+        `delete from integration_jobs where status = 'pending' and conversion_id = any($1::bigint[])`,
+        [convs.rows.map((c) => c.id)],
+      );
     }
+    await client.query(
+      'delete from cost_imports where campaign_id = any($1::bigint[]) and hour >= $2 and hour < $3',
+      [ids, from, to],
+    );
     const clicks = await client.query(
       'delete from clicks where campaign_id = any($1::bigint[]) and created_at >= $2 and created_at < $3',
       [ids, from, to],
