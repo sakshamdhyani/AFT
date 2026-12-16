@@ -10,11 +10,15 @@ export default async function globalSetup() {
   });
   await new Promise((r) => setTimeout(r, 3000));
   if (worker.exitCode !== null) throw new Error(`worker exited with code ${worker.exitCode}`);
+  // Wait for the worker to exit, so nothing writes to the database after the suite.
   return async () => {
+    if (worker.exitCode !== null) return;
+    const exited = new Promise((r) => worker.once('exit', r));
     try {
       process.kill(-worker.pid!, 'SIGTERM');
     } catch {
-      // already gone
+      return;
     }
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 15_000))]);
   };
 }
