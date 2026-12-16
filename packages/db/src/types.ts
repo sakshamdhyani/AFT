@@ -2,7 +2,7 @@ import type { ColumnType, Generated } from 'kysely';
 import type { AccessLevel, EntityState, UserRole } from '@aft/shared';
 
 /**
- * Kysely table types. Phase 0 covers the tables the api touches first;
+ * Kysely table types. Covers the tables the api uses so far;
  * the rest are added as each phase starts using them.
  */
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
@@ -29,6 +29,29 @@ export interface UserPermissionsTable {
   level: AccessLevel;
   group_ids: string[];
   resource_ids: string[];
+}
+
+export interface UserHiddenMetricsTable {
+  user_id: string;
+  metric_key: string;
+}
+
+export interface ApiKeysTable {
+  id: Id;
+  user_id: string;
+  name: string;
+  prefix: string;
+  key_hash: string;
+  last_used_at: Timestamp | null;
+  created_at: Timestamp;
+  revoked_at: Timestamp | null;
+}
+
+export interface LoginAttemptsTable {
+  key: string;
+  failures: ColumnType<number, number | undefined, number>;
+  locked_until: Timestamp | null;
+  updated_at: Timestamp;
 }
 
 export interface SessionsTable {
@@ -67,6 +90,9 @@ export interface SchemaMigrationsTable {
 export interface Database {
   users: UsersTable;
   user_permissions: UserPermissionsTable;
+  user_hidden_metrics: UserHiddenMetricsTable;
+  api_keys: ApiKeysTable;
+  login_attempts: LoginAttemptsTable;
   sessions: SessionsTable;
   settings: SettingsTable;
   audit_log: AuditLogTable;

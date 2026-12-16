@@ -10,7 +10,6 @@ export default defineConfig({
     proxy: {
       '/admin/api': {
         target: 'http://127.0.0.1:4000',
-        rewrite: (p) => p.replace(/^\/admin\/api/, ''),
       },
     },
   },

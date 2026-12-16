@@ -1,4 +1,8 @@
+import { existsSync } from 'node:fs';
 import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import {
   jsonSchemaTransform,
@@ -9,17 +13,39 @@ import {
 } from 'fastify-type-provider-zod';
 import { isAppError, type Logger } from '@aft/config';
 import { APP_NAME } from '@aft/shared';
+import type { AppDeps } from './deps.js';
+import { authPlugin } from './auth/plugin.js';
 import { healthRoutes, type HealthChecks } from './routes/health.js';
+import { setupRoutes } from './routes/setup.js';
+import { authRoutes } from './routes/auth.js';
+import { usersRoutes } from './routes/users.js';
+
+export const API_PREFIX = '/admin/api/v1';
 
 export interface AppOptions {
   logger?: Logger | boolean;
   checks: HealthChecks;
+  /** Data stores; without them only health probes and OpenAPI are served. */
+  deps?: AppDeps;
   version?: string;
+  /** Built SPA (apps/web/dist) served under /admin when present. */
+  webDist?: string;
 }
 
 export interface ErrorBody {
   error: { code: string; message: string; details?: unknown };
 }
+
+const CODES: Record<number, string> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'not_found',
+  409: 'conflict',
+  413: 'payload_too_large',
+  415: 'unsupported_media_type',
+  429: 'rate_limited',
+};
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const loggerInstance = typeof opts.logger === 'object' ? (opts.logger as FastifyBaseLogger) : undefined;
@@ -36,10 +62,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(swagger, {
     openapi: {
       info: { title: `${APP_NAME} admin API`, version: opts.version ?? '0.1.0' },
+      servers: [{ url: '/' }],
       components: {
         securitySchemes: {
           apiKey: { type: 'apiKey', in: 'header', name: 'Api-Key' },
-          session: { type: 'apiKey', in: 'cookie', name: 'aft_session' },
+          session: { type: 'apiKey', in: 'cookie', name: 'aft_sid' },
         },
       },
     },
@@ -62,7 +89,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (status >= 500) req.log.error({ err }, 'unhandled error');
     const body: ErrorBody = {
       error: {
-        code: status >= 500 ? 'internal_error' : 'bad_request',
+        code: status >= 500 ? 'internal_error' : (CODES[status] ?? 'bad_request'),
         message: status >= 500 ? 'Internal server error' : err.message,
       },
     };
@@ -75,8 +102,35 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   await app.register(healthRoutes, { checks: opts.checks, version: opts.version ?? '0.1.0' });
-
   app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+
+  if (opts.deps) {
+    const deps = opts.deps;
+    await app.register(cookie);
+    await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
+    await app.register(
+      async (api) => {
+        await api.register(authPlugin, { deps });
+        await api.register(healthRoutes, { checks: opts.checks, version: opts.version ?? '0.1.0' });
+        await api.register(setupRoutes, { deps });
+        await api.register(authRoutes, { deps });
+        await api.register(usersRoutes, { deps });
+      },
+      { prefix: API_PREFIX },
+    );
+  }
+
+  if (opts.webDist && existsSync(opts.webDist)) {
+    await app.register(fastifyStatic, { root: opts.webDist, prefix: '/admin/', wildcard: false });
+    // SPA fallback: any /admin/* page that is not an API call or a file gets index.html.
+    app.get('/admin', (_req, reply) => reply.redirect('/admin/'));
+    app.get('/admin/*', (req, reply) => {
+      if (req.url.startsWith('/admin/api/')) {
+        return reply.status(404).send({ error: { code: 'not_found', message: 'Route not found' } });
+      }
+      return reply.sendFile('index.html');
+    });
+  }
 
   return base;
 }

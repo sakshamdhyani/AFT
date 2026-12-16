@@ -1,0 +1,14 @@
+import type { Kysely } from 'kysely';
+import type pg from 'pg';
+import type { Redis } from 'ioredis';
+import type { Database } from '@aft/db';
+
+/** Everything route handlers need, created once in main.ts (or a test). */
+export interface AppDeps {
+  pool: pg.Pool;
+  db: Kysely<Database>;
+  /** null when Redis is not configured; every Redis use is best-effort. */
+  redis: Redis | null;
+  /** Light argon2 settings for tests. */
+  fastHashing?: boolean;
+}
