@@ -220,14 +220,15 @@ describe.skipIf(!url)('reports (integration)', () => {
         groupings: ['sub_id_2', 'os'],
         metrics: ['clicks', 'conversions'],
         filters: [{ field: 'sub_id_2', op: 'contains', value: 'NEWS' }],
-        sort: { column: 'os', dir: 'asc' },
+        // A numeric sort: text order depends on the server's collation (it differs on the CI runner).
+        sort: { column: 'clicks', dir: 'desc' },
       }),
       all,
     );
     expect(sub.source).toBe('raw');
     expect(sub.rows.every((x) => x.sub_id_2 === 'news-a')).toBe(true);
-    const oses = sub.rows.map((x) => String(x.os).toLowerCase());
-    expect(oses).toEqual([...oses].sort());
+    const counts = sub.rows.map((x) => Number(x.clicks));
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
     expect(sub.rows.reduce((s, x) => s + Number(x.clicks), 0)).toBe(16);
 
     const having = await runReport(

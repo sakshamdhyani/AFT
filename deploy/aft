@@ -47,8 +47,8 @@ db_cli() {
 
 wait_healthy() {
   [ "${AFT_NO_SYSTEMD:-0}" = "1" ] && return 0
-  local i
-  for i in $(seq 1 60); do
+  local _
+  for _ in $(seq 1 60); do
     if curl -fsS "http://127.0.0.1:${API_PORT:-4000}/healthz" >/dev/null 2>&1 &&
       curl -fsS "http://127.0.0.1:${ROUTER_PORT:-4100}/healthz" >/dev/null 2>&1; then
       return 0
