@@ -117,7 +117,7 @@ export function TrendsPage() {
         )}
       </div>
       <div className="grid-wrap">
-        <table className="table grid">
+        <table className="table grid trend-table">
           <thead>
             <tr>
               <th>{PERIODS.find((x) => x.value === p)!.label.replace(/s$/, '')}</th>

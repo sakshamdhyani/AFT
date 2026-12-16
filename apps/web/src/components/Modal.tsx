@@ -21,7 +21,15 @@ export function Modal({
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="modal" style={{ width }} aria-describedby={undefined}>
+        <Dialog.Content
+          className="modal"
+          style={{ width }}
+          aria-describedby={undefined}
+          // Escape inside an open dropdown list closes the list, not the dialog.
+          onEscapeKeyDown={(e) => {
+            if ((document.activeElement as HTMLElement | null)?.closest('.multi-pop')) e.preventDefault();
+          }}
+        >
           <div className="modal-header">
             <Dialog.Title className="modal-title">{title}</Dialog.Title>
             <Dialog.Close className="icon-btn" aria-label="Close">

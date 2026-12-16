@@ -203,8 +203,14 @@ h3 {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 14px;
+}
+.toolbar > .input,
+.toolbar > select {
+  flex: none;
 }
 
 /* ---------- Controls ---------- */
@@ -1057,6 +1063,7 @@ code {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
+  overflow-x: auto;
 }
 .grid-scroll {
   overflow: auto;
@@ -1892,13 +1899,10 @@ code {
   color: var(--text-muted);
 }
 .multi-pop {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  min-width: 100%;
+  position: fixed;
   width: max-content;
   max-width: 360px;
-  z-index: 60;
+  z-index: 1000;
   padding: 6px;
   background: var(--panel-2);
   border: 1px solid var(--border-strong);
@@ -2102,4 +2106,8 @@ th.sortable button {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-style: italic;
+}
+.tree-table td:first-child,
+.trend-table td:first-child {
+  white-space: nowrap;
 }

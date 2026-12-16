@@ -10,7 +10,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | Completed | 2026-12-16 | 2026-12-16 | Grid engine on hourly rollups, CRUD for the 4 entities, groups, archive API, ZIP uploads with zip-slip checks, DataGrid UI; 66 tests pass |
 | 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Completed | 2026-12-16 | 2026-12-16 | Click engine (30 filter types, 9 redirect types, macros, caps, bindings), router, ingest worker, campaign editor with flows and traffic log; 106 tests pass |
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Completed | 2026-12-16 | 2026-12-16 | Postback endpoint, conversion processor (duplicates, tids, transitions, revenue, cost override, rollups, caps), S2S queue with retries, ECB rates, CPC revenue, settings and maintenance pages; 120 tests pass |
-| 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | In progress | 2026-12-16 | | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass. Browser check left |
+| 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Completed | 2026-12-16 | 2026-12-16 | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Pending | | | |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Pending | | | |
 | 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Pending | | | |
@@ -106,7 +106,7 @@ Checked in the browser and with real postbacks through the router: lead then sal
 | 5.7 | Logs and lists | Done | Clicks log and Conversions log with column choice, filters, Load more and CSV; Exported reports page; Black and White Lists page and a list picker on flow filters |
 | 5.8 | Notifications | Done | Bell in the top bar with unread count, mark read, link to the page |
 
-Checked with live traffic through the router (160 clicks, 27 postbacks): the dashboard tiles, widgets and every report matched, hourly-total and raw-click reports gave the same totals, both logs paged, and an XLSX export finished in the worker and raised the notification.
+Checked with live traffic through the router (160 clicks, 27 postbacks): the dashboard tiles, widgets and every report matched, hourly-total and raw-click reports gave the same totals, both logs paged, and an XLSX export finished in the worker and raised the notification. Checked in the browser: dashboard tiles, chart and widgets; trends by days and hours; report builder tree drill-down, table view, save to the sidebar and Excel export with download; the bell; both logs with Load more and subid search; a Black and White list with line validation, picked in a flow's IP filter.
 
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
@@ -144,3 +144,4 @@ Checked with live traffic through the router (160 clicks, 27 postbacks): the das
 - 2026-12-16: Phase 2 completed: API tests for CRUD, grid math, scope, hidden metrics, bulk, archive and ZIP safety; checked in the browser (offer edit with validation, columns, totals and profit colours, landing editor, source templates, network postback URL, archive).
 - 2026-12-16: Phase 3 completed: engine, router and API tests (106 pass); verified in the browser with live clicks (forced bot flow, keyword redirect, landing to offer, flow stats, traffic log).
 - 2026-12-16: Phase 4 completed: 120 tests pass; verified with real postbacks, S2S delivery to a local receiver, a custom status, aliases, EUR conversion and CSV import.
+- 2026-12-16: Phase 5 completed: 131 tests pass; checked with live router traffic and in the browser.

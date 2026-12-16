@@ -888,7 +888,13 @@ function SaveDialog({
       }
     >
       <Field label="Name" hint="Saved reports appear under Reports in the sidebar">
-        <Input value={name} autoFocus maxLength={100} onChange={(e) => setName(e.target.value)} />
+        <Input
+          value={name}
+          autoFocus
+          maxLength={100}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && name.trim() && onSave(name.trim())}
+        />
       </Field>
     </Modal>
   );
