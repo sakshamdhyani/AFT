@@ -22,7 +22,7 @@ const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 
 const app = await buildApp({
   logger,
-  deps: { pool, db, redis },
+  deps: { pool, db, redis, dataDir: path.resolve(config.DATA_DIR) },
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
   webDist,
 });
@@ -40,7 +40,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 await app.listen({ host: config.API_HOST, port: config.API_PORT });
 
 try {
-  const token = await issueSetupToken({ pool, db, redis });
+  const token = await issueSetupToken({ pool, db, redis, dataDir: path.resolve(config.DATA_DIR) });
   if (token) {
     logger.info(
       `No users yet. Create the first administrator at http://localhost:5173/admin/setup?token=${token} (dev) ` +

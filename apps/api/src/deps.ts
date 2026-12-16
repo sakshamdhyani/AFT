@@ -9,6 +9,8 @@ export interface AppDeps {
   db: Kysely<Database>;
   /** null when Redis is not configured; every Redis use is best-effort. */
   redis: Redis | null;
+  /** Root for landers and uploads (env DATA_DIR). */
+  dataDir: string;
   /** Light argon2 settings for tests. */
   fastHashing?: boolean;
 }

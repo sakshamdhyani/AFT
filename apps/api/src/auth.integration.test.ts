@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { createDb, createPool, migrate, resetSchema, seed } from '@aft/db';
 import type { AppDeps } from './deps.js';
@@ -41,7 +44,13 @@ describe.skipIf(!url)('auth, users and API keys (integration)', () => {
     await resetSchema(pool);
     await migrate(pool);
     await seed(pool);
-    deps = { pool, db: createDb(pool), redis: null, fastHashing: true };
+    deps = {
+      pool,
+      db: createDb(pool),
+      redis: null,
+      fastHashing: true,
+      dataDir: mkdtempSync(join(tmpdir(), 'aft-data-')),
+    };
     app = await buildApp({ logger: false, deps, checks: { db: async () => true, redis: async () => true } });
     await app.ready();
   });

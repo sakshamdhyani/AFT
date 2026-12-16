@@ -12,6 +12,7 @@
     "@aft/db": "*",
     "@aft/shared": "*",
     "@fastify/cookie": "^11.1.5",
+    "@fastify/multipart": "^9.4.0",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.10.0",
@@ -19,6 +20,10 @@
     "fastify-plugin": "^5.1.0",
     "fastify-type-provider-zod": "^7.0.0",
     "hash-wasm": "^4.13.0",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/yauzl": "^3.4.0"
   }
 }

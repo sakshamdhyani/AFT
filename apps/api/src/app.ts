@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
@@ -19,6 +20,12 @@ import { healthRoutes, type HealthChecks } from './routes/health.js';
 import { setupRoutes } from './routes/setup.js';
 import { authRoutes } from './routes/auth.js';
 import { usersRoutes } from './routes/users.js';
+import { groupsRoutes } from './routes/groups.js';
+import { archiveRoutes } from './routes/archive.js';
+import { catalogueRoutes } from './routes/catalogue.js';
+import { pagesRoutes } from './routes/pages.js';
+import { entityRoutes } from './entities/crud.js';
+import { ENTITIES } from './entities/defs.js';
 
 export const API_PREFIX = '/admin/api/v1';
 
@@ -115,6 +122,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(setupRoutes, { deps });
         await api.register(authRoutes, { deps });
         await api.register(usersRoutes, { deps });
+        await api.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 5 } });
+        await api.register(catalogueRoutes, { deps });
+        await api.register(groupsRoutes, { deps });
+        await api.register(archiveRoutes, { deps });
+        await api.register(pagesRoutes, { deps });
+        for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },
     );

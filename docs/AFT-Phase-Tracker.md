@@ -7,7 +7,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 |---|-------|-------|-----------|--------|---------|-----------|-------|
 | 0 | Foundations | Monorepo, local PostgreSQL and Redis (no Docker), CI, migrations | 7 | Completed | 2026-12-16 | 2026-12-16 | npm workspaces; 29 tables from schema §1–5 migrate and seed on PostgreSQL 18; 22 tests pass. Redis not yet installed on the dev machine; CI runs on first push |
 | 1 | Auth, users, app shell | Login, sessions, roles, sidebar layout, branding | 9 | Completed | 2026-12-16 | 2026-12-16 | Setup wizard, sessions + CSRF, lockout, API keys, permissions, audit, shell, Users page; 44 tests pass |
-| 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | Pending | | | |
+| 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | In progress | 2026-12-16 | | |
 | 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Pending | | | Core phase |
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Pending | | | |
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Pending | | | |
