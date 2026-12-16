@@ -1,0 +1,55 @@
+# Changelog
+
+## 1.0.0 (2026-12-17)
+
+First release. AFT is a self-hosted ad tracker with the working area of a Keitaro-style tracker,
+running natively (no Docker) on Node.js, PostgreSQL and Redis.
+
+### Tracking
+
+- Campaigns with forced, regular and default flows, 30 filter types, weights and positions,
+  bindings, uniqueness by IP, IP and user agent or parameter, and cost models (CPC, CPuC, CPM, CPA,
+  CPS, RevShare, auto).
+- Click router: 9 redirect types, local landing pages and offers from uploaded ZIPs, macros, offer
+  caps with alternative offers, bot and proxy detection, IP block lists, traffic log, simulation.
+- Tracking methods: redirect links, the `/js/aft.js` script and the Click API v3 with Node.js and PHP
+  clients; Click API limited per token.
+
+### Catalogue and conversions
+
+- Traffic sources and affiliate networks with templates, offers, landing pages, groups, archive.
+- Postbacks with statuses, transaction IDs, status changes, currency conversion, cost overrides and
+  aliases; custom conversion types; S2S postbacks to traffic sources with retries; CSV import.
+
+### Reports
+
+- Dashboard, Trends, report builder with tree view and saved reports, click and conversion logs,
+  CSV/XLSX/HTML exports, custom metrics, Black and White lists.
+- Hourly rollups keep 30-day reports under half a second on 50 million clicks; optional read replica
+  (`REPORTS_DATABASE_URL`).
+
+### Domains and operations
+
+- Domains with DNS checks and automatic certificates (Caddy on-demand TLS), Cloudflare support.
+- Geo databases (DB-IP, IP2Location) and geo profiles.
+- One-line installer, `aft` CLI (status, logs, backup, restore, update with rollback, reconcile),
+  Update AFT from the panel, Status page and Prometheus `/metrics`.
+
+### Integrations
+
+- Cost import from Facebook Ads, Google Ads and TikTok Ads, spread over the matching clicks.
+- Conversions to the Facebook Conversions API, Google (Data Manager API) and the TikTok Events API.
+- A records through Cloudflare and Namecheap.
+
+### Security and quality
+
+- Users with per-section permissions and hidden metrics, API keys, audit log, two-factor sign-in with
+  recovery codes, login lockout, CSRF protection, security headers, encrypted credentials.
+- 177 unit and integration tests, a reconciliation check, and a Playwright end-to-end suite with an
+  accessibility sweep of every page.
+
+### Known limits
+
+- Not yet tried on a live server: certificate issuance, `install.sh`, the panel-driven update and the
+  PHP client. Ad-platform integrations are tested against simulated answers, not real accounts.
+- No router load test yet. Cloaking is out of scope.

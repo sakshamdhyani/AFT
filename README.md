@@ -14,17 +14,18 @@ every service runs natively, in development and in production.
 
 ```
 apps/
-  api/       Fastify admin API (health, OpenAPI, later CRUD, grids, reports)
-  router/    click router (hot path: campaign aliases, landers, postbacks)
-  worker/    background jobs and stream consumers
-  web/       React + Vite admin SPA, served under /admin
+  api/       Fastify admin API (/admin/api/v1: CRUD, grids, reports, settings, integrations)
+  router/    click router (campaign links, landers, postbacks, Click API)
+  worker/    ingest, S2S postbacks, exports, geo updates, integrations, retention
+  web/       React + Vite admin panel, served under /admin
 packages/
   config/    env parsing (zod), pino logger, error types
   db/        PostgreSQL pool, Kysely types, SQL migrations, seeds, Redis client
   shared/    enums and types shared by every app
-  engine/    pure routing engine (Phase 3)
-  geo/       geo DB readers, UA parsing, bot checks (Phases 3 and 6)
-scripts/     dev runner, local DB setup, service check, release build
+  engine/    pure routing engine (flows, filters, macros)
+  geo/       geo DB readers, UA parsing, bot checks
+scripts/     dev runner, local DB setup, service check, release build, benchmark, API docs
+e2e/         Playwright end-to-end suite
 deploy/      install.sh, aft CLI, systemd units, Caddyfile template
 clients/     Click API clients for your own server (Node.js, PHP)
 ```
@@ -61,6 +62,7 @@ npm run db:seed
 | `npm run dev`                     | api (:4000), router (:4100), worker and web (:5173/admin/) with reload                 |
 | `npm test`                        | unit tests; DB integration tests run too when `TEST_DATABASE_URL` is set (it is wiped) |
 | `npm run build`                   | type-checks and compiles every package, builds the web app                             |
+| `npm run e2e`                     | end-to-end suite in Chromium (after `npm run build`; wipes the test database)          |
 | `npm run lint` / `npm run format` | eslint / prettier                                                                      |
 | `npm run db:reset`                | drop and recreate the dev schema, migrate, seed (refuses in production)                |
 
@@ -83,7 +85,7 @@ On the server, `aft status`, `aft logs`, `aft backup`, `aft restore FILE` and `a
 `sudo aft update` (or Maintenance → Update AFT) installs the latest release: it backs up, migrates, restarts, and
 goes back to the previous release by itself if the new one is not healthy within 2 minutes.
 
-Releases: push a tag like `v0.6.0`; the Release workflow builds `aft-0.6.0.tar.gz` with
+Releases: push a tag like `v1.0.0`; the Release workflow builds `aft-1.0.0.tar.gz` with
 `node scripts/build-release.mjs` and publishes it.
 
 ## Notes for the Windows machine

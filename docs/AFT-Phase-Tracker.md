@@ -14,7 +14,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Completed | 2026-12-16 | 2026-12-16 | Domains page and checks, Caddy on-demand TLS with the ask endpoint, DB-IP and IP2Location geo DBs with field sources, geo profiles, release tarball and workflow, `install.sh`, `aft` CLI with backup and restore; 148 tests pass. Real certificate issuance and a VPS install still to be tried on a server |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Completed | 2026-12-16 | 2026-12-16 | Settings (Main, Bot lists, System, Privacy, Branding), Status and `/metrics`, Logs (System, Traffic, Audit with CSV), Archive, Simulate traffic, Delete statistics, Update AFT with rollback, Click API v3, JS script, Node and PHP clients, global search; 160 tests pass. `aft update` from the panel still to try on a server |
 | 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Completed | 2026-12-16 | 2026-12-17 | Integrations page and accounts (encrypted credentials, proxy, status), cost import from Facebook, Google Ads and TikTok spread exactly over clicks, conversions to Facebook CAPI, Google Ads (Data Manager API) and TikTok Events API with retries, Cloudflare and Namecheap A records; 169 tests pass. Real platform accounts still to try |
-| 9 | Hardening and launch | Security, performance, tests, docs, release | 10 | Pending | | | |
+| 9 | Hardening and launch | Security, performance, tests, docs, release | 10 | Completed | 2026-12-17 | 2026-12-17 | Two-factor sign-in, security headers, Click API limit, clean npm audit; reports 2–10× faster with a read replica option; reconciliation check and Playwright end-to-end suite with an accessibility sweep; user guide and API reference; version 1.0.0; 177 tests and 2 e2e tests pass. Server trials still open (see Phase 6–8 notes) |
 
 **Total:** about 156 developer-days. MVP cut: about 100.
 
@@ -153,6 +153,17 @@ The PHP client was written without a PHP runtime here; it has not been run yet.
 
 Not tried against real platform accounts yet: each integration is tested with recorded-style fake answers.
 
+## Phase 9 task status
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 9.1 | Security pass | Done | TOTP two-factor sign-in with recovery codes and admin reset; CSP, HSTS (on https), frame, referrer and content-type headers; Click API limit per token (`CLICK_API_RATE`, default 6000/min); npm audit clean after overriding exceljs's zip and glob dependencies |
+| 9.2 | Performance pass | Done | Benchmark `scripts/perf-bench.ts`: 50M clicks in rollups and 5M raw clicks; 30-day rollup reports 66–450 ms, 7-day raw-click reports 0.6–0.8 s (were 3.6–7.8 s). Page and totals now come from one query, and raw reports pre-aggregate clicks per group. `REPORTS_DATABASE_URL` sends reports, logs and exports to a read replica. No index was missing. Results in `docs/ops/performance.md` |
+| 9.3 | Reconciliation and end-to-end | Done | `reconcileRollups` and `aft reconcile [days]` compare each hourly total with raw clicks and conversions; a seeded random test checks them after clicks, LP clicks, 300 postbacks, cost imports and deleted statistics. Playwright suite (`npm run e2e`, in CI): setup, offer in the panel, campaign, click through the router, postback through the worker, report and logs |
+| 9.4 | User docs | Done | `docs/user/`: getting started and one page per area; API page plus an endpoint list generated from OpenAPI (`scripts/gen-api-docs.mjs`). Help links in the panel open this guide instead of the Keitaro docs |
+| 9.5 | Polish | Done | Page error boundary, skip link, focusable scroll regions, WCAG AA contrast (button shade derived from the branding colour too); e2e sweep of 34 pages: renders, no console errors or 5xx, no serious or critical axe findings |
+| 9.6 | Release 1.0 | Done locally | Version 1.0.0 and `CHANGELOG.md`. Pushing and the `v1.0.0` tag (which builds the release) wait for the owner's go-ahead |
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -190,11 +201,14 @@ Not tried against real platform accounts yet: each integration is tested with re
 - Phase 7: the panel's Update button cannot use sudo (the services run with `NoNewPrivileges`); it writes `DATA_DIR/update/request` and the root `aft-update.path` unit runs `aft update --requested`.
 - Phase 7: the latest-release info lives in a new `app_state` table, not in settings, so the daily check does not reload router configs.
 - Phase 7: Delete statistics widens the period to whole UTC hours (rollups are hourly); half-hour time zones lose or keep up to 30 minutes at each end, and the confirmation shows the exact range.
-- Phase 7: Click API rate limiting per token is not built yet.
+- Phase 7: Click API rate limiting per token was not built in Phase 7; it came in Phase 9.1.
 - Phase 8: credentials are stored as encrypted text (`v1.<iv>.<tag>.<data>`) instead of bytea, like the geo DB tokens.
 - Phase 8: Google Ads conversions use the Data Manager API instead of the Google Ads API `uploadClickConversions` (closed to new adopters since 2026-06-15).
 - Phase 8: imported spend replaces the cost of the clicks that carry the platform's campaign ID (Ad campaign ID parameter); spend with no such click is stored under campaign 0 and shown on the account, not added to a campaign.
 - Phase 8: the proxy is one setting for all integrations instead of one per account.
+- Phase 9: the load test of the router (spec 12) is not run; the performance pass measured reports, which were the 3 s target.
+- Phase 9: the e2e suite runs on the test database and Redis database 9; locally `E2E_CHROME_PATH` can point at an installed Chromium.
+- Phase 9: the primary button colour is a darker shade of the brand green (`--primary-strong`) so white text meets WCAG AA; the bright green stays for accents.
 
 ## Log
 - 2026-12-16: Plan and docs completed.
@@ -209,3 +223,4 @@ Not tried against real platform accounts yet: each integration is tested with re
 - 2026-12-16: Phase 6 completed: 148 tests pass; release tarball run locally, backup and restore drill passed, pages checked in the browser. Still to try on a real server: certificate issuance and `install.sh`.
 - 2026-12-16: Phase 7 completed: 160 tests pass; new pages checked in the browser. Still to try on a server: the panel-driven `aft update` and the PHP client.
 - 2026-12-17: Phase 8 completed: 169 tests pass; Integrations pages checked in the browser. Real ad accounts still to connect.
+- 2026-12-17: Phase 9 completed: 177 tests and the e2e suite pass; benchmark and accessibility sweep recorded. Version 1.0.0 ready; push and tag wait for the owner.
