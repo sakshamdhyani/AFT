@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, API_BASE, ApiError } from './client';
 
 /** Catalogue entities served by the generic CRUD routes (docs/build/03 §3). */
-export type EntityPath = 'traffic-sources' | 'affiliate-networks' | 'offers' | 'landings';
+export type EntityPath = 'traffic-sources' | 'affiliate-networks' | 'offers' | 'landings' | 'campaigns';
 export type GroupKind = 'campaign' | 'landing' | 'offer' | 'domain';
 export type PageType = 'local' | 'redirect' | 'preload' | 'action';
 

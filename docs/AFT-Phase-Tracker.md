@@ -8,7 +8,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 0 | Foundations | Monorepo, local PostgreSQL and Redis (no Docker), CI, migrations | 7 | Completed | 2026-12-16 | 2026-12-16 | npm workspaces; 29 tables from schema §1–5 migrate and seed on PostgreSQL 18; 22 tests pass. Redis not yet installed on the dev machine; CI runs on first push |
 | 1 | Auth, users, app shell | Login, sessions, roles, sidebar layout, branding | 9 | Completed | 2026-12-16 | 2026-12-16 | Setup wizard, sessions + CSRF, lockout, API keys, permissions, audit, shell, Users page; 44 tests pass |
 | 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | Completed | 2026-12-16 | 2026-12-16 | Grid engine on hourly rollups, CRUD for the 4 entities, groups, archive API, ZIP uploads with zip-slip checks, DataGrid UI; 66 tests pass |
-| 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Pending | | | Core phase |
+| 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Completed | 2026-12-16 | 2026-12-16 | Click engine (30 filter types, 9 redirect types, macros, caps, bindings), router, ingest worker, campaign editor with flows and traffic log; 106 tests pass |
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Pending | | | |
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Pending | | | |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Pending | | | |
@@ -60,6 +60,24 @@ Out of scope: cloaking (detecting ad-platform reviewers to show them a different
 
 Not covered yet: previews of local landings open on the tracker host, which the click router serves from Phase 3. Money shows in USD until Settings → currency (Phase 7). XLSX export arrives with Reports (Phase 5).
 
+## Phase 3 task status
+
+| id | Task | Status | Notes |
+|---|---|---|---|
+| 3.1 | Migration 0008: clicks (daily partitions), traffic log, bindings, offer caps, config epoch | Done | Also `flows.direct_share` (share of visitors sent straight to an offer when landings exist) |
+| 3.2 | `packages/engine`: subid, param mapping, matchers, IP ranges, filters, flow selection, schema, macros, redirects, LP tokens, caps, cost | Done | Pure functions plus a `ClickStore`; 21 unit tests |
+| 3.3 | `packages/geo`: UA and client hints, search engines, crawler list, mmdb reader | Done | Reads DB-IP lite `.mmdb` from `DATA_DIR/geo` when present (download arrives in Phase 6) |
+| 3.4 | Campaign API: CRUD, alias check, links, token, history, reset stats, postbacks | Done | Clone copies flows and postbacks |
+| 3.5 | Flow API: CRUD, order, equalize, bulk (clone/enable/disable/delete/replace URL), export/import, favourites | Done | Validates filters, redirect URLs, send-to-campaign targets and one default flow |
+| 3.6 | Router service | Done | Alias and index campaign, `/lp/:token` and `?_lp=1`, local landers and `/offer/` files, prefetch, robots, https-only, intercept 404; bot and blocked IP to 404; server fetch for CURL/Remote/Preload blocks private addresses |
+| 3.7 | Worker: ingest, hourly rollups, partitions, retention | Done | LP clicks move the click's rollup to the chosen offer |
+| 3.8 | Campaigns list | Done | Copy-link icon, source/group/state filters, 250 per page |
+| 3.9 | Campaign editor | Done | Full page: General, Tracking, Integrations (Phase 8 note), Parameters (overrides the source), S2S postbacks, Notes; clone, export/import flows, clean stats, archive |
+| 3.10 | Flows pane and flow editor | Done | Forced/regular/default cards with filter summaries, shares and per-flow stats for a date range; drag reorder, weights, bulk bar; editor with Main / Schema / Filters |
+| 3.11 | Traffic log drawer | Done | Every click is logged while the drawer is open; otherwise about 1% are sampled |
+
+Checked in the browser against live clicks sent through the router: bot and curl requests hit the forced 404 flow, a keyword flow redirected with macros, mobile clicks went to the landing and on to the offer via the LP token, flow stats and the campaigns grid updated from the worker, and the traffic log explained each decision.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -69,6 +87,13 @@ Not covered yet: previews of local landings open on the tracker host, which the 
 - React Router 7 (library mode) instead of 6.
 - Uploaded ZIPs keep only static file types; PHP and other server code is skipped and listed back to the user.
 - Docs in `docs/` were edited to remove Docker: native systemd services, release tarballs, `aft update` CLI.
+- Phase 3: router events go through NDJSON spill files in `DATA_DIR/spill` that the worker ingests every second, instead of a Redis stream; config changes reach the router through a `config_epoch` table it polls every 2 s, instead of Redis pub/sub. Both still work without Redis.
+- Phase 3: without Redis the router keeps uniqueness, bindings and limits in process memory and runs as one process (no cluster yet). The Redis store is written but not yet tested against a real Redis.
+- Phase 3: regex filters are checked for nested quantifiers and run on inputs up to 2 KB, instead of re2 (native add-on blocked).
+- Phase 3: no bundled data-centre IP ranges yet; bot detection uses the crawler user-agent list, user signatures and bot IP lists. Ad-platform reviewer lists are left out on purpose (no cloaking).
+- Phase 3: Click API v3 and the `/js/aft.js` tracking script are deferred to Phase 7; CPC-payout revenue on click and cost currency conversion to Phase 4.
+- Phase 3: load test not run yet (Phase 9).
+- Phase 3: a relative `DATA_DIR` is resolved from the repository root so the api, router and worker share one folder.
 
 ## Log
 - 2026-12-16: Plan and docs completed.
@@ -76,3 +101,4 @@ Not covered yet: previews of local landings open on the tracker host, which the 
 - 2026-12-16: Phase 1 completed: verified in the browser (setup, create member with access + hidden metrics, API key, member sees only permitted sections).
 - 2026-12-16 (Phase 0 note): Local setup still needs `npm run db:setup` (PostgreSQL superuser password) and a native Redis (Memurai or WSL).
 - 2026-12-16: Phase 2 completed: API tests for CRUD, grid math, scope, hidden metrics, bulk, archive and ZIP safety; checked in the browser (offer edit with validation, columns, totals and profit colours, landing editor, source templates, network postback URL, archive).
+- 2026-12-16: Phase 3 completed: engine, router and API tests (106 pass); verified in the browser with live clicks (forced bot flow, keyword redirect, landing to offer, flow stats, traffic log).

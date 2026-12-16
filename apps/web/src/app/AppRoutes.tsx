@@ -11,6 +11,8 @@ import { OffersPage } from '../features/catalogue/Offers';
 import { LandingsPage } from '../features/catalogue/Landings';
 import { ArchivePage } from '../features/maintenance/ArchivePage';
 import { UiKitPage } from '../features/uikit/UiKitPage';
+import { CampaignsPage } from '../features/campaigns/CampaignsPage';
+import { CampaignEditorPage } from '../features/campaigns/CampaignEditor';
 import type { Section } from '../api/types';
 import { Layout } from './Layout';
 import { NAV, visibleNav } from './nav';
@@ -29,7 +31,20 @@ function SectionGuard({ section, children }: { section: Section; children: React
   return me.user.role === 'admin' || level !== 'none' ? children : <Navigate to="/" replace />;
 }
 
+const campaignEditor = (
+  <SectionGuard section="campaigns">
+    <CampaignEditorPage />
+  </SectionGuard>
+);
+
 const BUILT: Record<string, React.ReactNode> = {
+  '/campaigns': (
+    <SectionGuard section="campaigns">
+      <CampaignsPage />
+    </SectionGuard>
+  ),
+  '/campaigns/:id': campaignEditor,
+  '/campaigns/:id/:tab': campaignEditor,
   '/landings': (
     <SectionGuard section="landings">
       <LandingsPage />

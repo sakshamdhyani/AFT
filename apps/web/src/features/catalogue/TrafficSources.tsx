@@ -11,7 +11,7 @@ import { formatDateTime } from '../../grid/format';
 import { toast } from '../../lib/toast';
 import { DOCS, EditorModal, useEntityForm } from './common';
 
-interface ParamDef {
+export interface ParamDef {
   name: string;
   placeholder: string;
   label?: string;

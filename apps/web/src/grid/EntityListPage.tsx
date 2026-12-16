@@ -11,7 +11,7 @@ import {
   Settings2,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { api } from '../api/client';
 import {
   errorText,
@@ -54,8 +54,13 @@ export interface ListConfig {
   groupKind?: GroupKind;
   attributes: AttrDef[];
   defaultColumns: string[];
-  filters: ('group' | 'network' | 'state')[];
-  Editor: ComponentType<EditorProps>;
+  filters: ('group' | 'network' | 'source' | 'state')[];
+  /** Modal editor; full-page editors use `open` instead. */
+  Editor?: ComponentType<EditorProps>;
+  open?: (id: string | null) => void;
+  /** Extra icons after the name (copy link, report, ...). */
+  rowIcons?: (r: GridRow) => ReactNode;
+  defaultPerPage?: number;
   preview?: boolean;
   help: string;
 }
@@ -87,18 +92,23 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
       search: '',
       range: { preset: 'today' },
       page: 1,
-      per_page: 50,
+      per_page: cfg.defaultPerPage ?? 50,
     }),
-    [cfg.defaultColumns],
+    [cfg.defaultColumns, cfg.defaultPerPage],
   );
   const { state, set, reset, ready } = useGridState(cfg.page, defaults);
   const [search, setSearch] = useState(state.search);
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [editing, setEditingState] = useState<string | 'new' | null>(null);
+  const setEditing = (v: string | 'new' | null) => {
+    if (v !== null && cfg.open) cfg.open(v === 'new' ? null : v);
+    else setEditingState(v);
+  };
   const [colsOpen, setColsOpen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const groups = useGroups(cfg.groupKind);
   const networks = useOptions('affiliate-networks', '', cfg.filters.includes('network'));
+  const sources = useOptions('traffic-sources', '', cfg.filters.includes('source'));
   const action = useEntityAction(cfg.entity);
   const editable = canEdit(me, cfg.section);
 
@@ -242,6 +252,21 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
             ))}
           </select>
         )}
+        {cfg.filters.includes('source') && (
+          <select
+            className="input"
+            aria-label="Traffic source filter"
+            value={state.filters.source_id ?? ''}
+            onChange={(e) => setFilter('source_id', e.target.value)}
+          >
+            <option value="">All sources</option>
+            {sources.data?.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name}
+              </option>
+            ))}
+          </select>
+        )}
         {cfg.filters.includes('state') && (
           <select
             className="input"
@@ -347,6 +372,7 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
             <button className="link" onClick={() => setEditing(r.id)}>
               {r.name}
             </button>
+            {cfg.rowIcons?.(r)}
             {cfg.preview && (
               <button
                 className="icon-btn tiny"
@@ -455,7 +481,9 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
           onFilter={(gid) => setFilter('group_id', gid)}
         />
       )}
-      {editing && <cfg.Editor id={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && cfg.Editor && (
+        <cfg.Editor id={editing === 'new' ? null : editing} onClose={() => setEditingState(null)} />
+      )}
     </>
   );
 }

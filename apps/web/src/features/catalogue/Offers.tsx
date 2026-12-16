@@ -260,7 +260,7 @@ function OfferEditor({ id, onClose }: EditorProps) {
                   file={file}
                   onFile={setFile}
                   folder={form.folder}
-                  folderPrefix="/offers"
+                  folderPrefix="/offer"
                   fileCount={files.data?.length}
                 />
               }
