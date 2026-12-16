@@ -11,7 +11,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Completed | 2026-12-16 | 2026-12-16 | Click engine (30 filter types, 9 redirect types, macros, caps, bindings), router, ingest worker, campaign editor with flows and traffic log; 106 tests pass |
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Completed | 2026-12-16 | 2026-12-16 | Postback endpoint, conversion processor (duplicates, tids, transitions, revenue, cost override, rollups, caps), S2S queue with retries, ECB rates, CPC revenue, settings and maintenance pages; 120 tests pass |
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Completed | 2026-12-16 | 2026-12-16 | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass |
-| 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Pending | | | |
+| 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Completed | 2026-12-16 | 2026-12-16 | Domains page and checks, Caddy on-demand TLS with the ask endpoint, DB-IP and IP2Location geo DBs with field sources, geo profiles, release tarball and workflow, `install.sh`, `aft` CLI with backup and restore; 148 tests pass. Real certificate issuance and a VPS install still to be tried on a server |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Pending | | | |
 | 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Pending | | | |
 | 9 | Hardening and launch | Security, performance, tests, docs, release | 10 | Pending | | | |
@@ -108,6 +108,21 @@ Checked in the browser and with real postbacks through the router: lead then sal
 
 Checked with live traffic through the router (160 clicks, 27 postbacks): the dashboard tiles, widgets and every report matched, hourly-total and raw-click reports gave the same totals, both logs paged, and an XLSX export finished in the worker and raised the notification. Checked in the browser: dashboard tiles, chart and widgets; trends by days and hours; report builder tree drill-down, table view, save to the sidebar and Excel export with download; the bell; both logs with Load more and subid search; a Black and White list with line validation, picked in a flow's IP filter.
 
+## Phase 6 task status
+
+| id | Task | Status | Notes |
+|---|---|---|---|
+| 6.1 | Domains API, page and modal | Done | Bulk add (up to 500, IDN to punycode, scheme and path stripped, archived names revived), groups, index campaign, intercept 404, crawler, admin access, HTTPS-only and Cloudflare flags; bulk check, move and delete; DNS records shown after adding; campaign editor picks from these domains |
+| 6.2 | Domain check job | Done | Worker every 15 s claims due domains: A/AAAA against `PUBLIC_IP`, NS-based DNS provider, an HTTP check with a signed nonce for Cloudflare-proxied domains, back-off 1→5→30→360 min, SERVFAIL suspends, certificate probe over TLS, `ssl_log`, a notification when a domain goes to error |
+| 6.3 | Caddy on-demand TLS | Done (server test pending) | `/_caddy/ask` on the router (loopback only) approves only domains with DNS ok and not blocked; 5 certificate failures block a domain for an hour; `/admin` returns 404 on domains with admin access denied; `deploy/Caddyfile.template` validated with Caddy 2.11. Real issuance on staging ACME needs a public server |
+| 6.4 | Geo databases | Done | Registry (DB-IP City and ASN Lite, IP2Location LITE DB11 and ASN, IP2Proxy LITE PX2, paid DB23 and PX10, custom MMDB upload), each download verified by opening it, encrypted download tokens, field sources per attribute, hot reload in the router, Test IP page; DB-IP downloads checked live |
+| 6.5 | Geo profiles | Done | 12 presets, admin create and edit, in-use guard, profile picker on the flow Country filter |
+| 6.6 | Release tarball and workflow | Done | `scripts/build-release.mjs` (compiled apps, web build, migrations, deploy files, production `node_modules`, 17 MB) and `.github/workflows/release.yml` on `v*` tags; a built tarball ran api, router and worker in production mode |
+| 6.7 | `install.sh` | Done (server test pending) | Preflight, NodeSource Node 22, PGDG PostgreSQL 17, Redis and Caddy apt repos, `aft` user, release download with sha256 check, secrets, public IP detection, swap/sysctl/PostgreSQL/Redis tuning, systemd units, Caddyfile, migrations, health wait, UFW, setup link. Shellcheck clean and helpers tested; not yet run on a real VPS |
+| 6.8 | Backups and restore | Done | `aft backup` (pg_dump, landers, env, zstd, keeps 7, nightly timer) and `aft restore`; restore drill passed |
+
+Checked in the browser: adding three domains (one IDN) with the DNS help, the domain editor with status and SSL log, Geo DBs with both DB-IP databases downloaded by the worker and a Test IP lookup, geo profiles, the SSL tab in Logs.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -136,6 +151,13 @@ Checked with live traffic through the router (160 clicks, 27 postbacks): the das
 - Phase 5: Black and White value lists also apply to text filters (sub ID, keyword, site, ISP…), not only IP.
 - Phase 5: no Redis cache for grids and reports yet; reports run with a 30 s time limit.
 
+- Phase 6: geo file changes reach the router through the `config_epoch` table (like other config) instead of Redis pub/sub.
+- Phase 6: the certificate failure limit is kept on the domain row (`ssl_failures`, `ssl_blocked_until`) instead of Redis, so it survives restarts.
+- Phase 6: the domain check proves a Cloudflare-proxied domain reaches this server with an HMAC-signed `/.well-known/aft-check/<nonce>` answer.
+- Phase 6: the installer installs PostgreSQL 17 (keeps 16+ when present); a backup restores only with a matching or newer `pg_restore`.
+- Phase 6: in production the api no longer issues a setup token on each start; `aft setup-token` does, so the link the installer prints stays valid.
+- Phase 6: `aft update` (switch release, roll back) stays in Phase 7.7; re-running `install.sh --version X` upgrades meanwhile.
+
 ## Log
 - 2026-12-16: Plan and docs completed.
 - 2026-12-16: Phase 0 completed and pushed.
@@ -145,3 +167,5 @@ Checked with live traffic through the router (160 clicks, 27 postbacks): the das
 - 2026-12-16: Phase 3 completed: engine, router and API tests (106 pass); verified in the browser with live clicks (forced bot flow, keyword redirect, landing to offer, flow stats, traffic log).
 - 2026-12-16: Phase 4 completed: 120 tests pass; verified with real postbacks, S2S delivery to a local receiver, a custom status, aliases, EUR conversion and CSV import.
 - 2026-12-16: Phase 5 completed: 131 tests pass; checked with live router traffic and in the browser.
+- 2026-12-16: Moved development to macOS (Homebrew PostgreSQL 16 and Redis).
+- 2026-12-16: Phase 6 completed: 148 tests pass; release tarball run locally, backup and restore drill passed, pages checked in the browser. Still to try on a real server: certificate issuance and `install.sh`.

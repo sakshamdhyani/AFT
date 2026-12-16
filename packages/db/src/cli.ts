@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { env } from '@aft/config';
 import { createPool } from './client.js';
 import { migrate, resetSchema } from './migrate.js';
@@ -27,8 +28,26 @@ async function main() {
         log(`reset complete: ${r.applied.length} migrations applied`);
         break;
       }
+      case 'setup-token': {
+        // One-time token for the first-admin page, printed by the installer (docs/build/09 §2 step 9).
+        const users = await pool.query<{ n: string }>(
+          'select count(*)::text as n from users where deleted_at is null',
+        );
+        if (Number(users.rows[0]?.n) > 0) {
+          console.log('ALREADY_SET_UP');
+          break;
+        }
+        const token = randomBytes(24).toString('base64url');
+        await pool.query(
+          `insert into settings (key, value) values ('setup.token_hash', $1::jsonb)
+           on conflict (key) do update set value = excluded.value, updated_at = now()`,
+          [JSON.stringify(createHash('sha256').update(token).digest('hex'))],
+        );
+        console.log(token);
+        break;
+      }
       default:
-        console.error('usage: cli.ts <migrate|seed|reset>');
+        console.error('usage: cli.ts <migrate|seed|reset|setup-token>');
         process.exitCode = 2;
     }
   } finally {

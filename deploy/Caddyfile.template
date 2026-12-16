@@ -1,0 +1,37 @@
+# AFT reverse proxy (docs/build/07 §3). Written by install.sh from deploy/Caddyfile.template.
+# Certificates are issued on demand, only for domains the router's ask endpoint approves:
+# domains added in AFT whose DNS already points to this server.
+{
+	email __ACME_EMAIL__
+	__ACME_CA__
+	on_demand_tls {
+		ask http://127.0.0.1:__ROUTER_PORT__/_caddy/ask
+	}
+}
+
+(aft) {
+	@admin path /admin /admin/*
+	handle @admin {
+		# The api serves the admin SPA and API, and refuses domains whose admin access is Deny.
+		reverse_proxy 127.0.0.1:__API_PORT__
+	}
+	handle {
+		# The visitor IP replaces any X-Forwarded-For the client sent (the router trusts 127.0.0.1 only).
+		reverse_proxy 127.0.0.1:__ROUTER_PORT__ {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	import aft
+}
+
+# Plain HTTP stays on for the server IP and for domains with HTTPS-only off.
+# The router redirects HTTPS-only domains itself; ACME HTTP challenges are answered by Caddy.
+http:// {
+	import aft
+}

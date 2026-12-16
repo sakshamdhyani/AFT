@@ -32,6 +32,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
+      - run: shellcheck deploy/aft deploy/install.sh
       - run: npm run build
       - run: npm test
       - name: Migrate and seed (CLI)

@@ -1,0 +1,7 @@
+[Unit]
+Description=AFT (api, router, worker)
+Wants=aft-api.service aft-router.service aft-worker.service
+After=postgresql.service redis-server.service
+
+[Install]
+WantedBy=multi-user.target

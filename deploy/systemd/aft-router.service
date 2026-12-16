@@ -1,0 +1,25 @@
+[Unit]
+Description=AFT click router
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+PartOf=aft.target
+
+[Service]
+Type=simple
+User=aft
+Group=aft
+EnvironmentFile=/etc/aft/aft.env
+WorkingDirectory=/opt/aft/current
+ExecStart=/usr/bin/node --enable-source-maps /opt/aft/current/apps/router/dist/main.js
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/aft
+
+[Install]
+WantedBy=aft.target

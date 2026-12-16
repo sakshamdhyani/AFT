@@ -677,7 +677,7 @@ h3 {
   padding: 6px 8px;
   background: #1a1a1a;
   border-radius: var(--radius);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 code {
@@ -924,7 +924,7 @@ code {
   background: #1a1a1a;
   border-top: 1px solid var(--border);
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   max-height: 220px;
   overflow: auto;
 }
@@ -1637,7 +1637,7 @@ code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 .break {
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .small {
   font-size: 12px;
@@ -2001,7 +2001,7 @@ th.sortable button {
 }
 .log-grid td .break {
   white-space: normal;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   display: inline-block;
   max-width: 360px;
 }
@@ -2167,7 +2167,7 @@ th.sortable button {
 }
 .kv dd {
   margin: 0;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .stack-sm {
   display: flex;
@@ -2195,5 +2195,15 @@ th.sortable button {
   display: block;
   font-size: 11px;
   color: var(--text-dim);
-  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.link.dom-name {
+  text-align: left;
+  overflow-wrap: anywhere;
 }

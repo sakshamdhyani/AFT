@@ -23,7 +23,8 @@ packages/
   shared/    enums and types shared by every app
   engine/    pure routing engine (Phase 3)
   geo/       geo DB readers, UA parsing, bot checks (Phases 3 and 6)
-scripts/     dev runner, local DB setup, service check
+scripts/     dev runner, local DB setup, service check, release build
+deploy/      install.sh, aft CLI, systemd units, Caddyfile template
 ```
 
 ## Local services, no Docker
@@ -63,7 +64,25 @@ npm run db:seed
 
 API probes: `GET /healthz`, `GET /readyz` (PostgreSQL + Redis), `GET /openapi.json`.
 
-## Notes for this Windows machine
+## Install on a server
+
+On a clean Ubuntu 22.04/24.04 or Debian 12 VPS (2 GB RAM or more, ports 80 and 443 open):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sakshamdhyani/AFT/main/deploy/install.sh | sudo bash -s -- --acme-email you@example.com
+```
+
+It installs Node.js 22, PostgreSQL, Redis and Caddy as native services, downloads the latest release from
+GitHub Releases, writes `/etc/aft/aft.env`, starts `aft-api`, `aft-router` and `aft-worker` under `aft.target`
+and prints a one-time link to create the admin. Caddy issues certificates on demand for domains added in AFT.
+Flags: `--version`, `--data-dir`, `--public-ip`, `--staging`, `--no-firewall`, `--yes` (see the script header).
+
+On the server, `aft status`, `aft logs`, `aft backup`, `aft restore FILE` and `aft setup-token` cover daily work.
+
+Releases: push a tag like `v0.6.0`; the Release workflow builds `aft-0.6.0.tar.gz` with
+`node scripts/build-release.mjs` and publishes it.
+
+## Notes for the Windows machine
 
 An Application Control policy blocks native Node add-ons (`.node` files) loaded from the user profile. So the
 toolchain avoids them: Vite 7 with Rollup's WASM build (`overrides` in `package.json`) instead of Vite 8's

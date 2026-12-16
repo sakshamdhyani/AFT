@@ -166,49 +166,56 @@ export function DomainsPage() {
         </a>
         <ServerIpBadge ips={ips} />
         <span className="grow" />
-        <select
-          className="input"
-          aria-label="Group filter"
-          value={filters.group_id}
-          onChange={(e) => setFilter('group_id', e.target.value)}
-        >
-          <option value="">All groups</option>
-          {groups.data?.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          aria-label="Status filter"
-          value={filters.status}
-          onChange={(e) => setFilter('status', e.target.value)}
-        >
-          <option value="">All statuses</option>
-          {Object.entries(STATUS_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          aria-label="DNS provider filter"
-          value={filters.dns_provider}
-          onChange={(e) => setFilter('dns_provider', e.target.value)}
-        >
-          <option value="">All DNS providers</option>
-          {Object.entries(PROVIDERS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-          <option value="unknown">Not detected</option>
-        </select>
-        <button className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => void list.refetch()}>
-          <RefreshCw size={17} className={list.isFetching ? 'spin' : ''} />
-        </button>
+        <div className="toolbar-group">
+          <select
+            className="input"
+            aria-label="Group filter"
+            value={filters.group_id}
+            onChange={(e) => setFilter('group_id', e.target.value)}
+          >
+            <option value="">All groups</option>
+            {groups.data?.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            aria-label="Status filter"
+            value={filters.status}
+            onChange={(e) => setFilter('status', e.target.value)}
+          >
+            <option value="">All statuses</option>
+            {Object.entries(STATUS_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            aria-label="DNS provider filter"
+            value={filters.dns_provider}
+            onChange={(e) => setFilter('dns_provider', e.target.value)}
+          >
+            <option value="">All DNS providers</option>
+            {Object.entries(PROVIDERS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+            <option value="unknown">Not detected</option>
+          </select>
+          <button
+            className="icon-btn"
+            aria-label="Refresh"
+            title="Refresh"
+            onClick={() => void list.refetch()}
+          >
+            <RefreshCw size={17} className={list.isFetching ? 'spin' : ''} />
+          </button>
+        </div>
       </div>
 
       {editable && selected.size > 0 && (
@@ -272,7 +279,7 @@ export function DomainsPage() {
                   </th>
                 )}
                 <th style={{ width: 60 }}>ID</th>
-                <th>Domain</th>
+                <th style={{ minWidth: 220 }}>Domain</th>
                 <th>Index page</th>
                 <th className="num" style={{ width: 90 }}>
                   Campaigns
@@ -282,7 +289,7 @@ export function DomainsPage() {
                 <th style={{ width: 200 }}>Status</th>
                 <th style={{ width: 150 }}>SSL until</th>
                 <th style={{ width: 140 }}>Next check</th>
-                <th style={{ width: 90 }} />
+                <th style={{ width: 110 }} />
               </tr>
             </thead>
             <tbody>
@@ -304,7 +311,7 @@ export function DomainsPage() {
                   )}
                   <td className="muted">{d.id}</td>
                   <td>
-                    <button className="link" onClick={() => setEditing(d.id)}>
+                    <button className="link dom-name" onClick={() => setEditing(d.id)}>
                       {d.name}
                     </button>
                     <span className="flag-row">

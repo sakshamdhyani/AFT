@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# AFT server command line (docs/build/09 §2, §5). Installed to /usr/local/bin/aft by install.sh.
+#
+#   aft status                 services, health and versions
+#   aft migrate                apply database migrations and seed defaults
+#   aft setup-token            print a one-time link to create the first admin
+#   aft backup [--dir DIR]     database + landing pages + secrets -> DIR/aft-<time>.tar.zst (keeps 7)
+#   aft restore FILE [--yes]   stop AFT, restore a backup, migrate, start again
+#   aft restart | logs [api|router|worker] | version
+#
+# Paths can be overridden for tests: AFT_ENV_FILE, AFT_HOME, AFT_BACKUP_DIR, AFT_KEEP, AFT_NO_SYSTEMD=1.
+set -euo pipefail
+
+ENV_FILE="${AFT_ENV_FILE:-/etc/aft/aft.env}"
+AFT_HOME="${AFT_HOME:-/opt/aft}"
+BACKUP_DIR="${AFT_BACKUP_DIR:-/var/backups/aft}"
+KEEP="${AFT_KEEP:-7}"
+CURRENT="$AFT_HOME/current"
+WORK=""
+trap 'if [ -n "$WORK" ]; then rm -rf "$WORK"; fi' EXIT
+
+die() {
+  echo "aft: $*" >&2
+  exit 1
+}
+info() { echo "aft: $*"; }
+
+load_env() {
+  [ -r "$ENV_FILE" ] || die "cannot read $ENV_FILE (run as root?)"
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+  : "${DATABASE_URL:?DATABASE_URL missing in $ENV_FILE}"
+  DATA_DIR="${DATA_DIR:-/var/lib/aft}"
+}
+
+systemd() {
+  [ "${AFT_NO_SYSTEMD:-0}" = "1" ] && return 0
+  systemctl "$@"
+}
+
+db_cli() {
+  [ -f "$CURRENT/packages/db/dist/cli.js" ] || die "no AFT release at $CURRENT"
+  (cd "$CURRENT" && node packages/db/dist/cli.js "$@")
+}
+
+wait_healthy() {
+  [ "${AFT_NO_SYSTEMD:-0}" = "1" ] && return 0
+  local i
+  for i in $(seq 1 60); do
+    if curl -fsS "http://127.0.0.1:${API_PORT:-4000}/healthz" >/dev/null 2>&1 &&
+      curl -fsS "http://127.0.0.1:${ROUTER_PORT:-4100}/healthz" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+cmd_status() {
+  load_env
+  echo "Release:  $(readlink "$CURRENT" 2>/dev/null || echo none)"
+  echo "Data dir: $DATA_DIR"
+  for u in postgresql redis-server caddy aft-api aft-router aft-worker; do
+    printf '%-14s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"
+  done
+  for p in "api:${API_PORT:-4000}" "router:${ROUTER_PORT:-4100}"; do
+    if curl -fsS "http://127.0.0.1:${p#*:}/readyz" >/dev/null 2>&1; then
+      echo "${p%%:*} ready"
+    else
+      echo "${p%%:*} NOT ready"
+    fi
+  done
+  # shellcheck disable=SC2012 # our own file names
+  ls -1t "$BACKUP_DIR"/aft-*.tar.zst 2>/dev/null | head -1 | sed 's/^/Last backup: /' || true
+}
+
+cmd_migrate() {
+  load_env
+  db_cli migrate
+  db_cli seed
+}
+
+cmd_setup_token() {
+  load_env
+  local token host
+  token="$(db_cli setup-token | tail -1)"
+  if [ "$token" = "ALREADY_SET_UP" ]; then
+    info "an administrator already exists; sign in at /admin"
+    return 0
+  fi
+  host="${PUBLIC_IP%%,*}"
+  case "$host" in *:*) host="[$host]" ;; esac
+  echo "http://${host:-<server-ip>}/admin/setup?token=$token"
+}
+
+cmd_backup() {
+  load_env
+  local dir="$BACKUP_DIR"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dir) dir="$2"; shift 2 ;;
+      --dir=*) dir="${1#*=}"; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  command -v pg_dump >/dev/null || die "pg_dump not found"
+  command -v zstd >/dev/null || die "zstd not found (apt install zstd)"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  local ts work out
+  ts="$(date -u +%Y%m%d-%H%M%S)"
+  work="$(mktemp -d)"
+  WORK="$work"
+  out="$dir/aft-$ts.tar.zst"
+  pg_dump -Fc --no-owner --no-privileges -f "$work/db.dump" "$DATABASE_URL"
+  # Landing and offer files, plus clicks not yet loaded by the worker. Geo files are re-downloaded.
+  local parts=""
+  for d in landers offers spill; do [ -d "$DATA_DIR/$d" ] && parts="$parts $d"; done
+  if [ -n "$parts" ]; then
+    # shellcheck disable=SC2086
+    tar -C "$DATA_DIR" -cf "$work/data.tar" $parts
+  fi
+  cp "$ENV_FILE" "$work/aft.env"
+  readlink "$CURRENT" >"$work/RELEASE" 2>/dev/null || echo unknown >"$work/RELEASE"
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$work/CREATED"
+  (umask 077 && tar -C "$work" -cf - . | zstd -q -T0 -o "$out")
+  chmod 600 "$out"
+  # Keep the newest $KEEP backups.
+  # shellcheck disable=SC2012 # our own file names
+  ls -1t "$dir"/aft-*.tar.zst 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r old; do rm -f "$old"; done
+  info "backup written: $out ($(du -h "$out" | cut -f1))"
+}
+
+cmd_restore() {
+  local file="" yes=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --yes | -y) yes=1; shift ;;
+      -*) die "unknown option $1" ;;
+      *) file="$1"; shift ;;
+    esac
+  done
+  [ -n "$file" ] || die "usage: aft restore FILE [--yes]"
+  [ -r "$file" ] || die "cannot read $file"
+  load_env
+  local work
+  work="$(mktemp -d)"
+  WORK="$work"
+  zstd -q -d -c "$file" | tar -C "$work" -xf -
+  [ -f "$work/db.dump" ] || die "$file is not an AFT backup (no db.dump)"
+  echo "Backup from $(cat "$work/CREATED" 2>/dev/null || echo '?'), release $(basename "$(cat "$work/RELEASE" 2>/dev/null || echo '?')")"
+  if [ "$yes" != 1 ]; then
+    printf 'This replaces the current database and landing pages. Continue? [y/N] '
+    read -r answer
+    case "$answer" in y | Y | yes) ;; *) die "cancelled" ;; esac
+  fi
+
+  systemd stop aft.target || true
+  info "restoring the database"
+  PGOPTIONS='-c client_min_messages=warning' psql -q -v ON_ERROR_STOP=1 "$DATABASE_URL" -c 'drop schema public cascade; create schema public;'
+  pg_restore --no-owner --no-privileges --exit-on-error -d "$DATABASE_URL" "$work/db.dump"
+
+  if [ -f "$work/data.tar" ]; then
+    info "restoring landing pages"
+    local aside
+    aside="$DATA_DIR/.pre-restore-$(date -u +%Y%m%d-%H%M%S)"
+    mkdir -p "$aside"
+    for d in landers offers spill; do [ -e "$DATA_DIR/$d" ] && mv "$DATA_DIR/$d" "$aside/"; done
+    tar -C "$DATA_DIR" -xf "$work/data.tar"
+    if id aft >/dev/null 2>&1; then chown -R aft:aft "$DATA_DIR"; fi
+    info "previous files kept in $aside"
+  fi
+
+  # Tokens stored in the database are encrypted with the backup's keys: carry them over.
+  local k v
+  for k in APP_SECRET ENCRYPTION_KEY; do
+    v="$(grep -E "^$k=" "$work/aft.env" | head -1 | cut -d= -f2-)" || true
+    if [ -n "$v" ] && ! grep -qE "^$k=$v\$" "$ENV_FILE"; then
+      if grep -qE "^$k=" "$ENV_FILE"; then
+        sed -i.bak "s|^$k=.*|$k=$v|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
+      else
+        echo "$k=$v" >>"$ENV_FILE"
+      fi
+      info "$k taken from the backup"
+    fi
+  done
+
+  cmd_migrate
+  systemd start aft.target
+  wait_healthy || die "AFT did not become healthy; check: journalctl -u aft-api -u aft-router -u aft-worker"
+  info "restore complete"
+}
+
+cmd_logs() {
+  local unit="${1:-}"
+  if [ -n "$unit" ]; then
+    journalctl -u "aft-$unit" -n 200 -f
+  else
+    journalctl -u aft-api -u aft-router -u aft-worker -n 200 -f
+  fi
+}
+
+case "${1:-}" in
+  status) shift; cmd_status "$@" ;;
+  migrate) shift; cmd_migrate "$@" ;;
+  setup-token) shift; cmd_setup_token "$@" ;;
+  backup) shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  restart) systemd restart aft.target && load_env && wait_healthy && info "restarted" ;;
+  logs) shift; cmd_logs "$@" ;;
+  version) basename "$(readlink "$CURRENT" 2>/dev/null || echo none)" ;;
+  *)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

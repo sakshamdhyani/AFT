@@ -1,0 +1,9 @@
+[Unit]
+Description=AFT nightly backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aft backup
+Nice=10
+IOSchedulingClass=idle

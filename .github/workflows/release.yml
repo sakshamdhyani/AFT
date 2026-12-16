@@ -1,0 +1,62 @@
+name: Release
+
+# Push a tag like v0.6.0 to build aft-0.6.0.tar.gz (+ .sha256) and publish it as a GitHub Release.
+# install.sh downloads the latest release (or the one given with --version) from here.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, e.g. 0.6.0 (a draft release is created)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      TEST_DATABASE_URL: postgres://aft:aft@127.0.0.1:5432/aft_test
+      DATABASE_URL: postgres://aft:aft@127.0.0.1:5432/aft_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Version
+        id: v
+        run: |
+          v="${{ github.event.inputs.version || github.ref_name }}"
+          echo "version=${v#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Start native PostgreSQL and Redis
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "create role aft login password 'aft'"
+          sudo -u postgres createdb -O aft aft_test
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
+          sudo systemctl start redis-server
+
+      - run: npm ci
+      - run: npm run lint
+      - run: shellcheck deploy/aft deploy/install.sh
+      - run: npm run build
+      - run: npm test
+
+      - name: Build release tarball
+        run: node scripts/build-release.mjs --skip-build --version "${{ steps.v.outputs.version }}"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          draft=""
+          [ "${{ github.event_name }}" = "workflow_dispatch" ] && draft="--draft"
+          gh release create "v$VERSION" $draft --target "$GITHUB_SHA" --title "AFT $VERSION" --generate-notes \
+            "release/aft-$VERSION.tar.gz" "release/aft-$VERSION.tar.gz.sha256" deploy/install.sh

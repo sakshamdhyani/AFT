@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLogger, env, resolveDataDir } from '@aft/config';
 import { createDb, createPool, createRedis, pingDb, pingRedis } from '@aft/db';
 import { buildApp } from './app.js';
-import { issueSetupToken } from './routes/setup.js';
+import { issueSetupToken, needsSetup } from './routes/setup.js';
 
 const config = env();
 const trackerUrl =
@@ -21,13 +22,29 @@ redis.on('error', (err) => {
   }
 });
 
-const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const webDist = path.resolve(here, '../../web/dist');
+/** Release builds carry a VERSION file at the root; a source checkout falls back to package.json. */
+function readVersion(): string {
+  for (const [file, pick] of [
+    ['../../../VERSION', (t: string) => t.trim()],
+    ['../../../package.json', (t: string) => (JSON.parse(t) as { version: string }).version],
+  ] as const) {
+    try {
+      return pick(readFileSync(path.resolve(here, file), 'utf8'));
+    } catch {
+      // try the next one
+    }
+  }
+  return 'dev';
+}
 
 const app = await buildApp({
   logger,
   deps: { pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR), trackerUrl },
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
   webDist,
+  version: readVersion(),
 });
 
 const shutdown = async (signal: string) => {
@@ -43,12 +60,19 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 await app.listen({ host: config.API_HOST, port: config.API_PORT });
 
 try {
-  const token = await issueSetupToken({ pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR) });
-  if (token) {
-    logger.info(
-      `No users yet. Create the first administrator at http://localhost:5173/admin/setup?token=${token} (dev) ` +
-        `or http://<server>/admin/setup?token=${token}`,
-    );
+  // In production the token comes from `aft setup-token` (the installer prints it); issuing one here
+  // on every restart would cancel the link the installer printed.
+  const deps = { pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR) };
+  if (config.NODE_ENV === 'production') {
+    if (await needsSetup(deps))
+      logger.warn('No users yet. Run `sudo aft setup-token` for the first-admin link.');
+  } else {
+    const token = await issueSetupToken(deps);
+    if (token)
+      logger.info(
+        `No users yet. Create the first administrator at http://localhost:5173/admin/setup?token=${token} (dev) ` +
+          `or http://<server>/admin/setup?token=${token}`,
+      );
   }
 } catch (err) {
   logger.error({ err }, 'could not check setup state (is the database migrated?)');
