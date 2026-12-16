@@ -25,6 +25,7 @@ packages/
   geo/       geo DB readers, UA parsing, bot checks (Phases 3 and 6)
 scripts/     dev runner, local DB setup, service check, release build
 deploy/      install.sh, aft CLI, systemd units, Caddyfile template
+clients/     Click API clients for your own server (Node.js, PHP)
 ```
 
 ## Local services, no Docker
@@ -78,6 +79,8 @@ and prints a one-time link to create the admin. Caddy issues certificates on dem
 Flags: `--version`, `--data-dir`, `--public-ip`, `--staging`, `--no-firewall`, `--yes` (see the script header).
 
 On the server, `aft status`, `aft logs`, `aft backup`, `aft restore FILE` and `aft setup-token` cover daily work.
+`sudo aft update` (or Maintenance → Update AFT) installs the latest release: it backs up, migrates, restarts, and
+goes back to the previous release by itself if the new one is not healthy within 2 minutes.
 
 Releases: push a tag like `v0.6.0`; the Release workflow builds `aft-0.6.0.tar.gz` with
 `node scripts/build-release.mjs` and publishes it.

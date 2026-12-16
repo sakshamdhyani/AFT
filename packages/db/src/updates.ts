@@ -41,7 +41,7 @@ export async function checkLatestRelease(
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'aft-version-check' },
     signal: AbortSignal.timeout(15_000),
   });
-  if (res.status === 404) throw new Error('no published release yet');
+  if (res.status === 404) throw new Error('no release has been published on GitHub yet');
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
   const j = (await res.json()) as {
     tag_name?: string;

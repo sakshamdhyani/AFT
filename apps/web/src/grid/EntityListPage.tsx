@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
 import {
   errorText,
@@ -104,10 +104,14 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
   const [editing, setEditingState] = useState<string | 'new' | null>(
     () => (location.state as { edit?: string } | null)?.edit ?? null,
   );
+  const navigateTo = useNavigate();
   useEffect(() => {
     const id = (location.state as { edit?: string } | null)?.edit;
-    if (id) setEditingState(id);
-  }, [location.state]);
+    if (!id) return;
+    setEditingState(id);
+    // Drop it from history so a reload does not open the editor again.
+    navigateTo(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigateTo]);
   const setEditing = (v: string | 'new' | null) => {
     if (v !== null && cfg.open) cfg.open(v === 'new' ? null : v);
     else setEditingState(v);

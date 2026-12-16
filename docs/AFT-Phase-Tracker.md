@@ -12,7 +12,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Completed | 2026-12-16 | 2026-12-16 | Postback endpoint, conversion processor (duplicates, tids, transitions, revenue, cost override, rollups, caps), S2S queue with retries, ECB rates, CPC revenue, settings and maintenance pages; 120 tests pass |
 | 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Completed | 2026-12-16 | 2026-12-16 | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Completed | 2026-12-16 | 2026-12-16 | Domains page and checks, Caddy on-demand TLS with the ask endpoint, DB-IP and IP2Location geo DBs with field sources, geo profiles, release tarball and workflow, `install.sh`, `aft` CLI with backup and restore; 148 tests pass. Real certificate issuance and a VPS install still to be tried on a server |
-| 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Pending | | | |
+| 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Completed | 2026-12-16 | 2026-12-16 | Settings (Main, Bot lists, System, Privacy, Branding), Status and `/metrics`, Logs (System, Traffic, Audit with CSV), Archive, Simulate traffic, Delete statistics, Update AFT with rollback, Click API v3, JS script, Node and PHP clients, global search; 160 tests pass. `aft update` from the panel still to try on a server |
 | 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Pending | | | |
 | 9 | Hardening and launch | Security, performance, tests, docs, release | 10 | Pending | | | |
 
@@ -123,6 +123,23 @@ Checked with live traffic through the router (160 clicks, 27 postbacks): the das
 
 Checked in the browser: adding three domains (one IDN) with the DNS help, the domain editor with status and SSL log, Geo DBs with both DB-IP databases downloaded by the worker and a Test IP lookup, geo profiles, the SSL tab in Logs.
 
+## Phase 7 task status
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 7.1 | Settings pages and API | Done | Main (currency, autosave, report defaults, global parameter aliases, admin by IP), Bot lists (merged CIDR ranges, signatures, spam referrers), System (stats, retention for archive and audit), Privacy (GDPR mode); every change audited |
+| 7.2 | Status page | Done | Services, traffic totals, queues, storage, server load and CPU steal, job heartbeats (`job_runs`, stale when over 2× interval); Prometheus `/metrics` on loopback |
+| 7.3 | Logs | Done | System (journald, or `DATA_DIR/logs` files), Traffic (1 % sample plus "log every click for 10 minutes"), Postbacks, S2S, SSL, Audit (filters, payload search, before/after, CSV) |
+| 7.4 | Archive | Done | Flows added; retention shown; hourly purge after `archive_retention_days` |
+| 7.5 | Simulate traffic | Done | Router runs the real engine on the live compiled campaign with a throwaway store; signed loopback call from the api; golden test (phone → landing, desktop → default, blocked range → 404) |
+| 7.6 | Delete statistics | Done | Clicks and conversions of chosen campaigns in a period; rollups corrected exactly (checked against raw data per hour); range widened to whole UTC hours; typed campaign count to confirm; audited |
+| 7.7 | Update AFT | Done (server test pending) | Daily GitHub release check (`UPDATE_CHECK`, `AFT_RELEASE_REPO`), `aft update [VERSION] [--tarball]` with checksum, backup, migrate, symlink switch, 2-minute health wait and rollback, status file; the panel asks through `aft-update.path` |
+| 7.8 | Click API v3, JS script, clients | Done | `/click_api/v3` with `token` (server clients) or `alias` (JS script, CORS); `/js/aft.js` (redirect, links mode, page replace); `clients/node` and `clients/php`; Integration tab snippets |
+| 7.9 | Search and help | Done | Top bar search (campaigns by name, alias or id, offers, landings, sources, networks, domains, menu pages, a click by subid; `/` to focus), Help menu, keyboard shortcuts |
+| 7.10 | Branding | Done | Name, primary colour, logo and favicon |
+
+The PHP client was written without a PHP runtime here; it has not been run yet.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -157,6 +174,10 @@ Checked in the browser: adding three domains (one IDN) with the DNS help, the do
 - Phase 6: the installer installs PostgreSQL 17 (keeps 16+ when present); a backup restores only with a matching or newer `pg_restore`.
 - Phase 6: in production the api no longer issues a setup token on each start; `aft setup-token` does, so the link the installer prints stays valid.
 - Phase 6: `aft update` (switch release, roll back) stays in Phase 7.7; re-running `install.sh --version X` upgrades meanwhile.
+- Phase 7: the panel's Update button cannot use sudo (the services run with `NoNewPrivileges`); it writes `DATA_DIR/update/request` and the root `aft-update.path` unit runs `aft update --requested`.
+- Phase 7: the latest-release info lives in a new `app_state` table, not in settings, so the daily check does not reload router configs.
+- Phase 7: Delete statistics widens the period to whole UTC hours (rollups are hourly); half-hour time zones lose or keep up to 30 minutes at each end, and the confirmation shows the exact range.
+- Phase 7: Click API rate limiting per token is not built yet.
 
 ## Log
 - 2026-12-16: Plan and docs completed.
@@ -169,3 +190,4 @@ Checked in the browser: adding three domains (one IDN) with the DNS help, the do
 - 2026-12-16: Phase 5 completed: 131 tests pass; checked with live router traffic and in the browser.
 - 2026-12-16: Moved development to macOS (Homebrew PostgreSQL 16 and Redis).
 - 2026-12-16: Phase 6 completed: 148 tests pass; release tarball run locally, backup and restore drill passed, pages checked in the browser. Still to try on a real server: certificate issuance and `install.sh`.
+- 2026-12-16: Phase 7 completed: 160 tests pass; new pages checked in the browser. Still to try on a server: the panel-driven `aft update` and the PHP client.

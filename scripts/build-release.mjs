@@ -65,6 +65,7 @@ for (const ws of serverWorkspaces) {
 copy('packages/db/migrations');
 copy('apps/web/dist');
 copy('deploy');
+copy('clients');
 if (fs.existsSync(path.join(root, 'README.md'))) copy('README.md');
 
 const stagePkg = {

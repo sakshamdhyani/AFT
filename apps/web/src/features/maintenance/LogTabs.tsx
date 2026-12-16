@@ -87,8 +87,8 @@ export function SystemLogs() {
       ) : q.data?.source === 'none' ? (
         <div className="empty-state">
           No service logs here. On a server installed with install.sh they come from the systemd journal (
-          <code>journalctl -u aft-api -u aft-router -u aft-worker</code>); in development they print in the
-          terminal running <code>npm run dev</code>.
+          <span className="mono">journalctl -u aft-api -u aft-router -u aft-worker</span>); in development
+          they print in the terminal running <span className="mono">npm run dev</span>.
         </div>
       ) : !q.data?.lines.length ? (
         <div className="empty-state">No lines at this level.</div>

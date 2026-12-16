@@ -2333,6 +2333,8 @@ tr.clickable {
 }
 .log-extra,
 .audit-diff pre {
+  word-break: normal;
+  overflow-wrap: anywhere;
   margin: 6px 0 0;
   padding: 8px;
   max-height: 320px;
@@ -2345,7 +2347,7 @@ tr.clickable {
 }
 .audit-diff {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 10px;
 }
 .traffic-entries {
