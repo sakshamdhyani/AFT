@@ -6,6 +6,7 @@ a click router with flows and filters, conversion postbacks, reports, domains wi
 Stack: React (admin UI), Node.js + TypeScript (api, click router, worker), PostgreSQL, Redis. **No Docker**:
 every service runs natively, in development and in production.
 
+- **User guide**: [`docs/user/`](docs/user/README.md) (getting started, each section, API)
 - Specs and build docs: [`docs/`](docs/) (start with [`docs/build/00-README.md`](docs/build/00-README.md))
 - Phase plan and status: [`docs/AFT-Phase-Tracker.md`](docs/AFT-Phase-Tracker.md)
 

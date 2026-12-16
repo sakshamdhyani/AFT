@@ -16,12 +16,13 @@ import { Modal } from '../components/Modal';
 import { useBranding, useLogout } from '../api/hooks';
 import type { Me } from '../api/types';
 import { useUi } from '../lib/ui-state';
+import { USER_DOCS } from '../lib/docs';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationsBell } from './NotificationsBell';
 
 const REPO = 'https://github.com/sakshamdhyani/AFT';
 const HELP = {
-  docs: 'https://docs.keitaro.io/en/',
+  docs: USER_DOCS,
   clients: `${REPO}/tree/main/clients`,
   issues: `${REPO}/issues`,
 };

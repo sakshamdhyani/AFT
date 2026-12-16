@@ -5,7 +5,7 @@ import { errorText, type GridRow } from '../../api/entities';
 import { copyText } from '../../components/controls';
 import { EntityListPage, type ListConfig } from '../../grid/EntityListPage';
 import { toast } from '../../lib/toast';
-import { DOCS } from '../catalogue/common';
+import { docsUrl } from '../../lib/docs';
 import { dateAttrs, notesAttr } from '../catalogue/TrafficSources';
 
 function CopyLink({ r }: { r: GridRow }) {
@@ -66,7 +66,7 @@ export function CampaignsPage() {
     filters: ['source', 'group', 'state'],
     open: (id) => nav(id ? `/campaigns/${id}/general` : '/campaigns/new/general'),
     rowIcons: (r) => <CopyLink r={r} />,
-    help: `${DOCS}#campaigns`,
+    help: docsUrl('campaigns.md'),
   };
   return <EntityListPage cfg={cfg} />;
 }

@@ -196,7 +196,7 @@ const config: ListConfig = {
   filters: ['group', 'state'],
   Editor: LandingEditor,
   preview: true,
-  help: `${DOCS}#landings-pages`,
+  help: `${DOCS}#landing-pages`,
 };
 
 export function LandingsPage() {

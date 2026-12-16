@@ -1,4 +1,5 @@
 import { ExternalLink, Upload } from 'lucide-react';
+import { docsUrl } from '../../lib/docs';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import {
@@ -22,7 +23,8 @@ import { Checkbox, Segmented, Textarea } from '../../components/controls';
 import { Button, Field, Input, Select, Spinner } from '../../components/ui';
 import { toast } from '../../lib/toast';
 
-export const DOCS = 'https://docs.keitaro.io/en/get-started/working-area.html';
+/** Catalogue help: the user guide page with one anchor per entity. */
+export const DOCS = docsUrl('catalogue.md');
 
 /** Loads an entity into a form, saves it, and handles "Add more". */
 export function useEntityForm<F extends object>(

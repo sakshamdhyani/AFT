@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { docsUrl } from '../../lib/docs';
 import { CircleHelp, Pencil, RefreshCw, RotateCw, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -54,7 +55,7 @@ const PROVIDERS: Record<string, string> = {
   namecheap: 'Namecheap',
   other: 'Other',
 };
-const HELP = 'https://docs.keitaro.io/en/domains/setup-domain.html';
+const HELP = docsUrl('domains.md');
 
 export function StatusChip({ status }: { status: DomainStatus }) {
   return (
