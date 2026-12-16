@@ -44,6 +44,10 @@
   },
   "overrides": {
     "rollup": "npm:@rollup/wasm-node@^4.71.1",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1",
+    "glob@<14.0.9": "^14.0.9",
+    "minimatch@<11.0.8": "^11.0.13"
   }
 }
