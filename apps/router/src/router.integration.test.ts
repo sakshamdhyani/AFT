@@ -17,6 +17,8 @@ import { domainCheckAnswer } from '@aft/config';
 import { MemoryStore } from '@aft/engine';
 import { buildRouter } from './app.js';
 import { signSimulate } from './simulate.js';
+import type { ServerResponse } from 'node:http';
+import { AftClient } from '../../../clients/node/aft-client.mjs';
 import { RouterConfig } from './config.js';
 
 /** End to end: DB config → router → events → worker ingest → clicks + rollups. */
@@ -368,5 +370,104 @@ describe.skipIf(!url)('click router (integration)', () => {
     });
     expect(out.clicks[2].log.join('\n')).toMatch(/Block bots/);
     expect(events).toEqual([]);
+  });
+
+  it('answers Click API v3 for server clients and the JS script (Phase 7.8)', async () => {
+    await pool.query(
+      `update flows set filters = '[{"type":"device_type","values":["mobile"]}]' where id = $1`,
+      [ids.lpFlow],
+    );
+    const token = (await pool.query('select api_token from campaigns where id = $1', [ids.campaign])).rows[0]
+      .api_token as string;
+    await cfg.refresh();
+    events.splice(0);
+    const api = (q: string, headers: Record<string, string> = {}) =>
+      app.inject({ method: 'GET', url: `/click_api/v3?${q}`, headers: { host: 'localhost', ...headers } });
+
+    expect((await api('token=deadbeefdeadbeefdeadbeef&ip=198.51.100.4')).statusCode).toBe(401);
+    expect((await api(`token=${token}`)).statusCode).toBe(400);
+    const phone = await api(
+      `token=${token}&ip=198.51.100.4&user_agent=${encodeURIComponent(IPHONE)}&placement=feed&fbclid=f1`,
+    );
+    expect(phone.statusCode).toBe(200);
+    const j = phone.json();
+    expect(j).toMatchObject({
+      campaign_id: ids.campaign,
+      flow_id: ids.lpFlow,
+      landing_id: ids.landing,
+      is_bot: false,
+      info: { device_type: 'mobile' },
+      action: { type: 'html' },
+    });
+    expect(j.action.body).toContain('<h1>Hi from');
+    expect(j.subid).toMatch(/^[0-9A-Za-z]{10,}$/);
+    // Recorded like a normal click, with the parameters the server passed on.
+    const clickEv = events.find((x) => x.t === 'click') as {
+      click: { ip: string; sub_ids: string[]; external_id: string };
+    };
+    expect(clickEv.click).toMatchObject({ ip: '198.51.100.4', external_id: 'f1' });
+    expect(clickEv.click.sub_ids[0]).toBe('feed');
+
+    const desk = (
+      await api(
+        `token=${token}&ip=198.51.100.5&user_agent=Mozilla%2F5.0%20(Windows%20NT%2010.0)%20Chrome%2F131`,
+      )
+    ).json();
+    expect(desk.action.type).toBe('html'); // the default flow's meta redirect
+    expect((await api(`token=${token}&ip=203.0.113.7&user_agent=x`)).json().action).toEqual({ type: 'none' });
+
+    // JS script: only for campaigns set to it; the visitor is the caller.
+    expect((await api('alias=main1')).statusCode).toBe(404);
+    await pool.query(
+      `update campaigns set tracking_method = 'js_script', code_settings = '{"send_se_referrer":true,"title_as_keyword":true,"send_query":true}' where id = $1`,
+      [ids.campaign],
+    );
+    await cfg.refresh();
+    events.splice(0);
+    const js = await api(
+      `alias=main1&referrer=${encodeURIComponent('https://www.google.com/')}&title=Best%20shoes&query=${encodeURIComponent('placement=top&fbclid=f2')}`,
+      { 'user-agent': IPHONE, 'x-forwarded-for': '198.51.100.20' },
+    );
+    expect(js.headers['access-control-allow-origin']).toBe('*');
+    expect(js.json()).toMatchObject({ flow_id: ids.lpFlow, action: { type: 'html' } });
+    const ev = events.find((x) => x.t === 'click') as {
+      click: { referrer: string; keyword: string; sub_ids: string[] };
+    };
+    expect(ev.click).toMatchObject({ referrer: 'https://www.google.com/', keyword: 'Best shoes' });
+    expect(ev.click.sub_ids[0]).toBe('top');
+
+    const script = await app.inject({ method: 'GET', url: '/js/aft.js', headers: { host: 'localhost' } });
+    expect(script.headers['content-type']).toMatch(/javascript/);
+    expect(script.body).toContain('/click_api/v3?');
+    await pool.query(`update campaigns set tracking_method = 'redirect' where id = $1`, [ids.campaign]);
+
+    // The Node client library, wired to the router through inject.
+    const viaInject = (async (url: string) => {
+      const r = await app.inject({
+        method: 'GET',
+        url: url.replace('http://tracker.test', ''),
+        headers: { host: 'localhost' },
+      });
+      return new Response(r.body, { status: r.statusCode, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const client = new AftClient('http://tracker.test/', token, { fetch: viaInject });
+    const answer = await client.click({ ip: '198.51.100.30', user_agent: IPHONE, query: { placement: 'x' } });
+    expect(answer).toMatchObject({ flow_id: ids.lpFlow, action: { type: 'html' } });
+    const sent: { status?: number; headers: Record<string, string>; body?: string } = { headers: {} };
+    const res = {
+      set statusCode(v: number) {
+        sent.status = v;
+      },
+      setHeader: (k: string, v: string) => (sent.headers[k] = v),
+      end: (b?: string) => (sent.body = b),
+    } as unknown as ServerResponse;
+    expect(client.execute(answer, res)).toBe(true);
+    expect(sent.headers['content-type']).toMatch(/text\/html/);
+    expect(sent.body).toContain('<h1>Hi from');
+    expect(
+      await new AftClient('http://tracker.test', 'deadbeefdeadbeef', { fetch: viaInject }).click({
+        ip: '1.2.3.4',
+      }),
+    ).toBeNull();
   });
 });

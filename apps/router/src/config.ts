@@ -163,6 +163,19 @@ export class RouterConfig {
     return p;
   }
 
+  /** Click API v3: the campaign whose API token this is (cached like aliases). */
+  campaignByToken(token: string): Promise<CompiledCampaign | null> {
+    if (!/^[0-9a-f]{16,64}$/i.test(token)) return Promise.resolve(null);
+    const key = `token:${token}`;
+    let p = this.byAlias.get(key);
+    if (!p) {
+      p = this.load('c.api_token = $1', token);
+      this.byAlias.set(key, p);
+      p.catch(() => this.byAlias.delete(key));
+    }
+    return p;
+  }
+
   campaignById(id: string): Promise<CompiledCampaign | null> {
     let p = this.byId.get(id);
     if (!p) {

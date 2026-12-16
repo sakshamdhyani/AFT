@@ -249,6 +249,13 @@ export function compileCampaign(raw: RawCampaign): CompiledCampaign {
       fromParam: !!c.cost_from_param,
       loss: num(c.traffic_loss),
     },
+    apiToken: String(c.api_token ?? ''),
+    tracking: {
+      method: (c.tracking_method as CompiledCampaign['tracking']['method']) ?? 'redirect',
+      sendSeReferrer: (c.code_settings as Record<string, boolean> | null)?.send_se_referrer !== false,
+      titleAsKeyword: (c.code_settings as Record<string, boolean> | null)?.title_as_keyword === true,
+      sendQuery: (c.code_settings as Record<string, boolean> | null)?.send_query !== false,
+    },
     params,
     source: raw.source ? { id: raw.source.id, name: raw.source.name } : null,
     forced: flows.filter((f) => f.type === 'forced'),

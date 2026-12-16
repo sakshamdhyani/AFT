@@ -799,6 +799,8 @@ function TrackingTab({
     url_query: string;
     js_script: string;
     click_api: string;
+    node_client?: string;
+    php_client?: string;
   };
   isNew: boolean;
 }) {
@@ -817,8 +819,8 @@ function TrackingTab({
           onChange={(e) => set('tracking_method', e.target.value as Form['tracking_method'])}
         >
           <option value="redirect">Redirect link</option>
-          <option value="js_script">JS script (Phase 7)</option>
-          <option value="server_client">Server client / Click API (Phase 7)</option>
+          <option value="js_script">JS script</option>
+          <option value="server_client">Server client / Click API</option>
         </Select>
       </Field>
       {form.tracking_method === 'redirect' ? (
@@ -833,35 +835,54 @@ function TrackingTab({
       ) : (
         <>
           <CodeTabs
-            snippets={[
-              { key: 'js', label: 'Code for landing pages', code: links.js_script },
-              { key: 'api', label: 'Click API', code: links.click_api },
-            ]}
+            snippets={
+              form.tracking_method === 'js_script'
+                ? [
+                    { key: 'js', label: 'Code for your page', code: links.js_script },
+                    {
+                      key: 'links',
+                      label: 'Links only',
+                      code:
+                        links.js_script.replace(' async>', ' data-mode="links" async>') +
+                        '\n<a href="#" data-aft>Go to the offer</a>',
+                    },
+                  ]
+                : [
+                    { key: 'php', label: 'PHP', code: links.php_client ?? '' },
+                    { key: 'node', label: 'Node.js', code: links.node_client ?? '' },
+                    { key: 'api', label: 'Click API', code: links.click_api },
+                  ]
+            }
           />
-          <Field label="Code settings">
-            <div className="stack">
-              <Checkbox
-                checked={form.code_settings.send_se_referrer}
-                onChange={(v) => set('code_settings', { ...form.code_settings, send_se_referrer: v })}
-              >
-                Send se_referrer
-              </Checkbox>
-              <Checkbox
-                checked={form.code_settings.title_as_keyword}
-                onChange={(v) => set('code_settings', { ...form.code_settings, title_as_keyword: v })}
-              >
-                Use &lt;title&gt; as keyword
-              </Checkbox>
-              <Checkbox
-                checked={form.code_settings.send_query}
-                onChange={(v) => set('code_settings', { ...form.code_settings, send_query: v })}
-              >
-                Send query parameters
-              </Checkbox>
-            </div>
-          </Field>
+          {form.tracking_method === 'js_script' && (
+            <Field label="Code settings">
+              <div className="stack">
+                <Checkbox
+                  checked={form.code_settings.send_se_referrer}
+                  onChange={(v) => set('code_settings', { ...form.code_settings, send_se_referrer: v })}
+                >
+                  Send se_referrer
+                </Checkbox>
+                <Checkbox
+                  checked={form.code_settings.title_as_keyword}
+                  onChange={(v) => set('code_settings', { ...form.code_settings, title_as_keyword: v })}
+                >
+                  Use &lt;title&gt; as keyword
+                </Checkbox>
+                <Checkbox
+                  checked={form.code_settings.send_query}
+                  onChange={(v) => set('code_settings', { ...form.code_settings, send_query: v })}
+                >
+                  Send query parameters
+                </Checkbox>
+              </div>
+            </Field>
+          )}
           <p className="muted small">
-            The JS tracker and the Click API are served from Phase 7; they need a domain with status OK.
+            {form.tracking_method === 'js_script'
+              ? 'Paste the code into your page’s <head>. AFT decides where each visitor goes; bots and visitors sent to a “do nothing” flow stay on your page.'
+              : 'Your server asks AFT where each visitor goes. Keep the token secret. Client files are in the clients folder of the AFT repository.'}{' '}
+            Use a domain whose status is OK.
           </p>
         </>
       )}

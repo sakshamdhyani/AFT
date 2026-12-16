@@ -269,7 +269,23 @@ export function campaignLinks(
     campaign_url_with_params: query ? `${url}?${query}` : url,
     url_query: query,
     js_script: `<script src="${base}/js/aft.js" data-campaign="${c.alias as string}" async></script>`,
-    click_api: `${base}/click_api/v3?token=${c.api_token as string}&ip={ip}&user_agent={user_agent}`,
+    click_api: `${base}/click_api/v3?token=${c.api_token as string}&ip={visitor_ip}&user_agent={visitor_user_agent}&referrer={visitor_referrer}&language={accept_language}`,
+    node_client: [
+      `import { AftClient } from './aft-client.mjs'; // clients/node in the AFT repository`,
+      `const aft = new AftClient('${base}', '${c.api_token as string}');`,
+      ``,
+      `// In your request handler:`,
+      `const click = await aft.click(req);`,
+      `if (!aft.execute(click, res)) res.end(yourOwnPage());`,
+    ].join('\n'),
+    php_client: [
+      `<?php`,
+      `require __DIR__ . '/AftClient.php'; // clients/php in the AFT repository`,
+      `$aft = new AftClient('${base}', '${c.api_token as string}');`,
+      `if ($aft->execute($aft->click())) exit;`,
+      `?>`,
+      `<!-- your own page below -->`,
+    ].join('\n'),
   };
 }
 

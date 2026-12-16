@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import Fastify, {
   type FastifyBaseLogger,
@@ -24,6 +25,7 @@ import type { RouterConfig, DomainCfg } from './config.js';
 import { clickInput, clientIp, enrich } from './enrich.js';
 import { injectBase, safeFetch, type FetchedPage } from './safe-fetch.js';
 import { simulate, verifySimulate, type SimulateRequest } from './simulate.js';
+import { TRACKING_SCRIPT } from './tracking-script.js';
 import type { RouterEvent } from './spill.js';
 
 export interface RouterOptions {
@@ -219,24 +221,18 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     return c?.state === 'active' ? c : null;
   }
 
-  async function handleClick(
-    req: FastifyRequest,
-    reply: FastifyReply,
+  /** Runs the engine and queues the click, the traffic log lines and the LP context. */
+  async function recordClick(
     campaign: CompiledCampaign,
-    d: DomainCfg | null,
+    input: ReturnType<typeof clickInput>,
+    headers: FastifyRequest['headers'],
+    extraAliases?: Record<string, string>,
   ) {
-    const cookies = parseCookies(req.headers.cookie);
-    const ip = clientIp(req.ip, req.headers, !!d?.cloudflare_proxy);
-    const input = clickInput(
-      ip,
-      req.headers,
-      req.query as Record<string, unknown>,
-      hostOf(req),
-      originOf(req),
-      cookies,
-    );
-    const enr = enrich(input, req.headers, e!.config, e!.geo ?? null);
-    const result = await runClick(campaign, input, enr, deps());
+    const enr = enrich(input, headers, e!.config, e!.geo ?? null);
+    const d = deps();
+    if (extraAliases)
+      d.settings = { ...d.settings, paramAliases: { ...d.settings.paramAliases, ...extraAliases } };
+    const result = await runClick(campaign, input, enr, d);
     const click = result.click;
     if (click && e!.config.settings.statsEnabled) e!.sink.write({ t: 'click', click });
     const subid = click?.subid ?? '';
@@ -258,6 +254,182 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
         e!.config.settings.engine.lpTokenTtlMin * 60,
       );
     }
+    return { result, enr };
+  }
+
+  /** Click API v3 action: what a server client or the JS script should do with the visitor. */
+  async function apiAction(
+    res: RouterResponse,
+    macros: MacroData | null,
+    ua: string,
+  ): Promise<Record<string, unknown>> {
+    switch (res.kind) {
+      case 'redirect':
+        return { type: 'redirect', redirect_type: `http${res.status ?? 302}`, url: res.url };
+      case 'html':
+        return { type: 'html', body: res.body };
+      case 'text':
+        return { type: 'text', body: res.body };
+      case 'local': {
+        const f = await localFile(res.root, res.folder, 'index.html');
+        if (!f) return { type: 'none' };
+        let html = injectBase(f.body.toString('utf8'), pagePath(res.root, res.folder));
+        if (macros) html = renderMacros(html, macros, 'html');
+        return { type: 'html', body: html };
+      }
+      case 'fetch': {
+        if (res.mode !== 'remote' && res.mode !== 'preload' && res.mode !== 'curl') return { type: 'none' };
+        const page = await fetchPage(res.url, ua);
+        if (!page) return { type: 'none' };
+        if (res.mode === 'remote') {
+          const target = page.body.trim().split(/\s/)[0] ?? '';
+          return /^https?:\/\//i.test(target)
+            ? { type: 'redirect', redirect_type: 'http302', url: target }
+            : { type: 'none' };
+        }
+        let body = page.body;
+        if (/html/i.test(page.contentType)) {
+          body = injectBase(body, page.url);
+          if (res.mode === 'preload' && macros) body = renderMacros(body, macros, 'html');
+        }
+        return { type: 'html', body };
+      }
+      default:
+        // 404 and empty answers: the visitor stays where they are.
+        return { type: 'none' };
+    }
+  }
+
+  const CONTROL = new Set([
+    'token',
+    'alias',
+    'ip',
+    'user_agent',
+    'referrer',
+    'language',
+    'x_requested_with',
+    'visitor_code',
+    'title',
+    'query',
+    'page',
+    'v',
+  ]);
+
+  /**
+   * Click API v3 (docs/build/03 §4, 04 §11). `token` = a server client reporting its visitor
+   * (ip, user_agent, ... as parameters); `alias` = the JS tracking script, called from the
+   * visitor's browser. Clicks are recorded like redirect-link clicks.
+   */
+  async function handleClickApi(req: FastifyRequest, reply: FastifyReply, d: DomainCfg | null) {
+    reply.header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow');
+    const raw = {
+      ...(req.query as Record<string, unknown>),
+      ...(typeof req.body === 'object' && req.body
+        ? (req.body as Record<string, unknown>)
+        : typeof req.body === 'string'
+          ? Object.fromEntries(new URLSearchParams(req.body))
+          : {}),
+    };
+    const p: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const s = Array.isArray(v) ? v[0] : v;
+      if (typeof s === 'string' && k.length <= 100) p[k] = s.slice(0, 4000);
+    }
+    const fail = (status: number, error: string) => reply.status(status).send({ error });
+    let campaign: CompiledCampaign | null;
+    let input: ReturnType<typeof clickInput>;
+    let headers: FastifyRequest['headers'];
+    if (p.token) {
+      campaign = await e!.config.campaignByToken(p.token);
+      if (!campaign) return fail(401, 'unknown token');
+      if (!p.ip || !isIP(p.ip)) return fail(400, 'ip is required');
+      headers = {
+        'user-agent': p.user_agent ?? '',
+        referer: p.referrer ?? '',
+        'accept-language': p.language ?? '',
+        'x-requested-with': p.x_requested_with ?? '',
+      };
+      const query = Object.fromEntries(Object.entries(p).filter(([k]) => !CONTROL.has(k)));
+      input = clickInput(
+        p.ip,
+        headers,
+        query,
+        hostOf(req),
+        originOf(req),
+        p.visitor_code ? { _aftv: p.visitor_code } : {},
+      );
+    } else if (p.alias) {
+      reply.header('access-control-allow-origin', '*');
+      campaign = await e!.config.campaignByAlias(p.alias);
+      if (!campaign || campaign.tracking.method !== 'js_script') return fail(404, 'unknown campaign');
+      const t = campaign.tracking;
+      const ip = clientIp(req.ip, req.headers, !!d?.cloudflare_proxy);
+      headers = {
+        'user-agent': String(req.headers['user-agent'] ?? ''),
+        referer: '',
+        'accept-language': String(req.headers['accept-language'] ?? ''),
+        'x-requested-with': '',
+      };
+      const query: Record<string, string> = {};
+      if (t.sendQuery && p.query)
+        for (const [k, v] of new URLSearchParams(p.query)) if (!CONTROL.has(k)) query[k] = v;
+      if (t.sendSeReferrer && p.referrer) query.se_referrer = p.referrer;
+      // The page title fills the keyword unless the query already has one (engine alias rule).
+      if (t.titleAsKeyword && p.title) query._aft_title = p.title.slice(0, 200);
+      input = clickInput(
+        ip,
+        headers,
+        query,
+        hostOf(req),
+        originOf(req),
+        p.visitor_code ? { _aftv: p.visitor_code } : {},
+      );
+    } else return fail(400, 'token or alias is required');
+    if (campaign.state !== 'active')
+      return reply.send({ action: { type: 'none' }, campaign_id: campaign.id, subid: null });
+
+    const { result, enr } = await recordClick(campaign, input, headers, { _aft_title: 'keyword' });
+    const c = result.click;
+    return reply.send({
+      subid: c?.subid ?? null,
+      campaign_id: c?.campaign_id ?? campaign.id,
+      flow_id: c?.flow_id ?? null,
+      landing_id: c?.landing_id ?? null,
+      offer_id: c?.offer_id ?? null,
+      action: await apiAction(result.response, result.macros, input.userAgent),
+      is_bot: enr.isBot,
+      is_unique_campaign: c?.is_unique_campaign ?? false,
+      visitor_code: result.visitorCode ?? (p.visitor_code || null),
+      info: {
+        country: enr.country,
+        region: enr.region,
+        city: enr.city,
+        isp: enr.isp,
+        device_type: enr.deviceType,
+        os: enr.os,
+        browser: enr.browser,
+        language: enr.language,
+      },
+    });
+  }
+
+  async function handleClick(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    campaign: CompiledCampaign,
+    d: DomainCfg | null,
+  ) {
+    const cookies = parseCookies(req.headers.cookie);
+    const ip = clientIp(req.ip, req.headers, !!d?.cloudflare_proxy);
+    const input = clickInput(
+      ip,
+      req.headers,
+      req.query as Record<string, unknown>,
+      hostOf(req),
+      originOf(req),
+      cookies,
+    );
+    const { result } = await recordClick(campaign, input, req.headers);
     if (result.visitorCode) {
       const secure = req.protocol === 'https' ? '; Secure' : '';
       reply.header(
@@ -371,6 +543,15 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
       return reply.type('text/plain').send(`User-agent: *\n${d?.allow_indexing ? 'Allow' : 'Disallow'}: /\n`);
     }
     if (p === '/admin' || p.startsWith('/admin/')) return notFound(reply);
+
+    if (p === '/click_api/v3' || p === '/click_api/v3/') return handleClickApi(req, reply, d);
+    if (p === '/js/aft.js') {
+      return reply
+        .type('application/javascript; charset=utf-8')
+        .header('cache-control', 'public, max-age=3600')
+        .header('access-control-allow-origin', '*')
+        .send(TRACKING_SCRIPT);
+    }
 
     const pb = /^\/([^/]{1,64})\/postback\/?$/.exec(p);
     if (pb) return handlePostback(req, reply, pb[1]!);

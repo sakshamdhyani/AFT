@@ -93,6 +93,14 @@ export interface CompiledCampaign {
   bindMode: 'off' | 'flows' | 'flows_landings' | 'flows_landings_offers';
   uniq: { method: 'ip' | 'ip_ua' | 'param'; param: string | null; cookies: boolean; ttlH: number };
   cost: { model: string; value: number; currency: string; fromParam: boolean; loss: number };
+  /** Click API v3 token (server clients). */
+  apiToken: string;
+  tracking: {
+    method: 'redirect' | 'js_script' | 'server_client';
+    sendSeReferrer: boolean;
+    titleAsKeyword: boolean;
+    sendQuery: boolean;
+  };
   /** canonical field → query parameter name (source merged with campaign overrides). */
   params: Record<string, ParamName>;
   source: { id: string; name: string } | null;
