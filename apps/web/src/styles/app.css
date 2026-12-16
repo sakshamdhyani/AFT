@@ -2299,3 +2299,32 @@ th.sortable button {
   gap: 16px;
   padding: 16px 14px;
 }
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.status-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.status-card h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.status-card .kv {
+  grid-template-columns: minmax(150px, auto) 1fr;
+}
+.tone-ok {
+  color: var(--positive);
+}
+.tone-warn {
+  color: #e0a43b;
+}
+.tone-bad {
+  color: var(--danger);
+}

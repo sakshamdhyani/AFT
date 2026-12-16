@@ -31,6 +31,7 @@ import { bwListRoutes } from './routes/bw-lists.js';
 import { adminHostGuard, domainRoutes } from './routes/domains.js';
 import { geoRoutes } from './routes/geo.js';
 import { settingsRoutes } from './routes/settings.js';
+import { maintenanceRoutes, metricsRoute } from './routes/maintenance.js';
 import { entityRoutes } from './entities/crud.js';
 import { ENTITIES } from './entities/defs.js';
 
@@ -123,6 +124,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     await app.register(cookie);
     await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
     // A domain whose "Admin dashboard" is Deny answers 404 for the admin (docs/build/07 §3).
+    await app.register(metricsRoute, { deps, version: opts.version ?? '0.1.0' });
     const adminAllowed = adminHostGuard(deps);
     app.addHook('onRequest', async (req, reply) => {
       if (req.url !== '/admin' && !req.url.startsWith('/admin/')) return;
@@ -149,6 +151,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(domainRoutes, { deps });
         await api.register(geoRoutes, { deps });
         await api.register(settingsRoutes, { deps });
+        await api.register(maintenanceRoutes, { deps, version: opts.version ?? '0.1.0' });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

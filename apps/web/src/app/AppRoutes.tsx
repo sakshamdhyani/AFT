@@ -4,6 +4,7 @@ import { LoginPage } from '../features/login/LoginPage';
 import { SetupPage } from '../features/setup/SetupPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { StatusPage } from '../features/maintenance/StatusPage';
 import { BrandingPage } from '../features/settings/BrandingPage';
 import {
   BotListsPage,
@@ -154,6 +155,11 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/import_conversions': (
     <AdminOnly>
       <ImportConversionsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/status': (
+    <AdminOnly>
+      <StatusPage />
     </AdminOnly>
   ),
   '/maintenance/logs': (

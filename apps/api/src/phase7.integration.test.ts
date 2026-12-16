@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { createDb, createPool, migrate, resetSchema, seed } from '@aft/db';
+import { createDb, createPool, JobTracker, migrate, resetSchema, seed } from '@aft/db';
 import type { AppDeps } from './deps.js';
 import { API_PREFIX, buildApp } from './app.js';
 import { issueSetupToken } from './routes/setup.js';
@@ -211,5 +211,42 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
       `select diff->'after'->>'logo' as logo from audit_log where resource = 'branding'`,
     );
     expect(a.rows[0].logo).toMatch(/KB image$/);
+  });
+
+  it('reports status with job heartbeats, and serves /metrics to loopback only', async () => {
+    const jobs = new JobTracker();
+    await jobs.track('ingest', async () => 1);
+    await jobs.track('heartbeat', async () => 1);
+    await jobs
+      .track('domains', async () => {
+        throw new Error('dns down');
+      })
+      .catch(() => undefined);
+    await jobs.flush(deps.pool);
+    await jobs.track('ingest', async () => 1);
+    await jobs.flush(deps.pool);
+    const st = await call(admin, 'GET', '/maintenance/status');
+    expect(st.statusCode).toBe(200);
+    const body = st.json();
+    const job = (n: string) => body.jobs.find((j: { name: string }) => j.name === n);
+    expect(job('ingest')).toMatchObject({ runs: 2, failures: 0, state: 'ok' });
+    expect(job('domains')).toMatchObject({ failures: 1, state: 'error', last_error: 'dns down' });
+    expect(job('version_check').state).toBe('never');
+    expect(body.services.worker).toBe(true);
+    expect(body.storage.db_size).toBeGreaterThan(0);
+    expect(body.system.mem_total).toBeGreaterThan(0);
+
+    const m = await app.inject({ method: 'GET', url: '/metrics' });
+    expect(m.statusCode).toBe(200);
+    expect(m.body).toContain('aft_job_failures_total{job="domains"} 1');
+    expect(m.body).toMatch(/aft_queue\{queue="s2s_pending"\} 0/);
+    const remote = await app.inject({ method: 'GET', url: '/metrics', remoteAddress: '203.0.113.4' });
+    expect(remote.statusCode).toBe(404);
+    const proxied = await app.inject({
+      method: 'GET',
+      url: '/metrics',
+      headers: { 'x-forwarded-for': '1.2.3.4' },
+    });
+    expect(proxied.statusCode).toBe(404);
   });
 });

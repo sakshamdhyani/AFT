@@ -12,6 +12,7 @@ import {
   retryPostbacks,
   sendDueS2s,
   ingestSpill,
+  JobTracker,
   pingDb,
   pingRedis,
   processExports,
@@ -44,13 +45,14 @@ const domainDeps = defaultDomainCheckDeps({
   tlsAddr: config.TLS_PROBE_ADDR,
 });
 const geoKey = encryptionKey(dataDir, config.ENCRYPTION_KEY);
+const jobs = new JobTracker();
 
 let ingesting = false;
 async function ingestTick() {
   if (ingesting) return;
   ingesting = true;
   try {
-    const r = await ingestSpill(pool, spillDir);
+    const r = await jobs.track('ingest', () => ingestSpill(pool, spillDir));
     if (r.files) logger.info(r, 'clicks ingested');
   } catch (err) {
     logger.error({ err }, 'ingest failed');
@@ -64,9 +66,11 @@ async function s2sTick() {
   if (sending) return;
   sending = true;
   try {
-    const r = await sendDueS2s(pool, { allowPrivate: config.S2S_ALLOW_PRIVATE });
+    const { r, p } = await jobs.track('s2s', async () => ({
+      r: await sendDueS2s(pool, { allowPrivate: config.S2S_ALLOW_PRIVATE }),
+      p: await retryPostbacks(pool),
+    }));
     if (r.sent || r.retry || r.failed) logger.info(r, 'S2S postbacks');
-    const p = await retryPostbacks(pool);
     if (p.done || p.dropped) logger.info(p, 'postback retries');
   } catch (err) {
     logger.error({ err }, 'S2S / retry loop failed');
@@ -80,7 +84,7 @@ async function exportTick() {
   if (exporting) return;
   exporting = true;
   try {
-    const n = await processExports(pool, dataDir);
+    const n = await jobs.track('exports', () => processExports(pool, dataDir));
     if (n) logger.info({ exports: n }, 'report exports written');
   } catch (err) {
     logger.error({ err }, 'export loop failed');
@@ -94,7 +98,7 @@ async function domainTick() {
   if (checkingDomains) return;
   checkingDomains = true;
   try {
-    const r = await checkDueDomains(pool, domainDeps);
+    const r = await jobs.track('domains', () => checkDueDomains(pool, domainDeps));
     if (r.checked) logger.info(r, 'domains checked');
   } catch (err) {
     logger.error({ err }, 'domain check failed');
@@ -108,7 +112,8 @@ async function geoTick(requestedOnly: boolean) {
   if (geoBusy) return;
   geoBusy = true;
   try {
-    const r = await runGeoUpdates(pool, { dataDir, key: geoKey, requestedOnly });
+    const run = () => runGeoUpdates(pool, { dataDir, key: geoKey, requestedOnly });
+    const r = requestedOnly ? await run() : await jobs.track('geo', run);
     if (r.updated.length) logger.info({ updated: r.updated }, 'geo databases updated');
     for (const f of r.failed) logger.warn(f, 'geo database update failed');
   } catch (err) {
@@ -120,7 +125,7 @@ async function geoTick(requestedOnly: boolean) {
 
 async function rates() {
   try {
-    const n = await refreshRates(pool);
+    const n = await jobs.track('rates', () => refreshRates(pool));
     if (n) logger.info({ rates: n }, 'currency rates updated');
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : err }, 'currency rates not updated');
@@ -131,19 +136,23 @@ async function hourly() {
   await rates();
   void geoTick(false);
   try {
-    const created = [...(await ensureClickPartitions(pool)), ...(await ensureConversionPartitions(pool))];
-    const r = await retention(pool);
-    const exportsRemoved = await cleanupExports(pool, dataDir);
-    const archivePurged = await purgeArchive(pool, dataDir);
-    logger.info({ created, ...r, exportsRemoved, archivePurged }, 'partitions and retention');
+    const out = await jobs.track('maintenance', async () => {
+      const created = [...(await ensureClickPartitions(pool)), ...(await ensureConversionPartitions(pool))];
+      const r = await retention(pool);
+      const exportsRemoved = await cleanupExports(pool, dataDir);
+      const archivePurged = await purgeArchive(pool, dataDir);
+      return { created, ...r, exportsRemoved, archivePurged };
+    });
+    logger.info(out, 'partitions and retention');
   } catch (err) {
     logger.error({ err }, 'partition job failed');
   }
 }
 
 async function heartbeat() {
-  const [db, r] = await Promise.all([pingDb(pool), pingRedis(redis)]);
+  const [db, r] = await jobs.track('heartbeat', () => Promise.all([pingDb(pool), pingRedis(redis)]));
   if (r) await redis.set('cron:last:heartbeat', new Date().toISOString()).catch(() => {});
+  await jobs.flush(pool).catch((err) => logger.warn({ err }, 'job stats not saved'));
   logger.debug({ db, redis: r }, 'heartbeat');
 }
 
@@ -165,6 +174,7 @@ const timers = [
 const shutdown = async () => {
   timers.forEach(clearInterval);
   while (ingesting || sending || exporting || checkingDomains) await new Promise((r) => setTimeout(r, 50));
+  await jobs.flush(pool).catch(() => undefined);
   await pool.end();
   redis.disconnect();
   process.exit(0);
