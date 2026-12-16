@@ -10,7 +10,7 @@ Status values: Pending, In progress, Completed. Update this file as each phase m
 | 2 | Catalogue entities + shared UI | Traffic sources, affiliate networks, offers, landings, groups, data table, column picker | 20 | Completed | 2026-12-16 | 2026-12-16 | Grid engine on hourly rollups, CRUD for the 4 entities, groups, archive API, ZIP uploads with zip-slip checks, DataGrid UI; 66 tests pass |
 | 3 | Campaigns and click engine | Campaign editor, flows (forced/regular/default), filters, redirects, macros, bot/IP 404, uniqueness | 39.5 | Completed | 2026-12-16 | 2026-12-16 | Click engine (30 filter types, 9 redirect types, macros, caps, bindings), router, ingest worker, campaign editor with flows and traffic log; 106 tests pass |
 | 4 | Conversions | Postbacks, custom statuses, conversion types, caps, currency, S2S postbacks | 12.5 | Completed | 2026-12-16 | 2026-12-16 | Postback endpoint, conversion processor (duplicates, tids, transitions, revenue, cost override, rollups, caps), S2S queue with retries, ECB rates, CPC revenue, settings and maintenance pages; 120 tests pass |
-| 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | Pending | | | |
+| 5 | Reporting | Dashboard, trends, click/conversion logs, report builder, custom metrics, exports | 17 | In progress | 2026-12-16 | | Report engine (hourly totals or raw clicks), dashboard, trends, report builder with tree view and saved reports, clicks and conversions logs, background exports (CSV, XLSX, HTML), notifications, Black and White lists; 131 tests pass. Browser check left |
 | 6 | Domains, SSL, geo, installer | Custom domains, auto SSL, geo DBs, one-line VPS installer (native services, no Docker) | 14 | Pending | | | |
 | 7 | Settings, maintenance, tracking methods | Settings pages, bot lists, logs, archive, simulate traffic | 14.5 | Pending | | | |
 | 8 | Integrations | Facebook, Google, TikTok conversion and cost sync | 12 | Pending | | | |
@@ -93,6 +93,21 @@ Checked in the browser against live clicks sent through the router: bot and curl
 
 Checked in the browser and with real postbacks through the router: lead then sale upgraded one conversion, a POST postback answered the `return` text, an unknown status and an unknown subid were logged, a wrong key returned 404, S2S postbacks reached a local receiver with the status renamed, a new FTD status and a `aff_click` alias worked on the next postback, EUR payout converted at the live ECB rate, and an import updated, skipped and rejected rows as expected. The campaigns grid showed the new revenue and profit.
 
+## Phase 5 task status
+
+| id | Task | Status | Notes |
+|---|---|---|---|
+| 5.1 | Migration 0010: saved reports, exports job table, notifications | Done | Conversions index by campaign and time for the log |
+| 5.2 | Report engine | Done | 12 dimensions answer from the hourly totals (by conversion or click date); the other 40+ (OS, city, sub IDs, keyword…) read raw clicks and conversions in the same row shape, so every metric works in both. Dimension filters (12 operators), metric filters, totals, paging, sorting, campaign scope, hidden metrics, read-only transaction with a time limit |
+| 5.3 | API | Done | Dimensions, report run, dashboard (tiles, chart series, top-10 widgets), clicks and conversions logs with keyset paging and subid search, saved reports, exports, notifications, Black and White lists |
+| 5.4 | Exports | Done | Worker job every 3 s, up to 1,000,000 rows, CSV with formula-injection guard, streamed XLSX, HTML; files and records kept 7 days; "Export ready" notification |
+| 5.5 | Dashboard and Trends | Done | Coloured KPI tiles, two-axis chart with clickable legend, widget tables, tile and widget choice saved per user; Trends by months, weekdays, days or hours with filters and CSV |
+| 5.6 | Report builder | Done | Up to 5 groupings, metrics, dimension and metric filters, conversion or click date, tree (25 rows a level, children on demand) or table, save and save as (listed under Reports in the sidebar), export |
+| 5.7 | Logs and lists | Done | Clicks log and Conversions log with column choice, filters, Load more and CSV; Exported reports page; Black and White Lists page and a list picker on flow filters |
+| 5.8 | Notifications | Done | Bell in the top bar with unread count, mark read, link to the page |
+
+Checked with live traffic through the router (160 clicks, 27 postbacks): the dashboard tiles, widgets and every report matched, hourly-total and raw-click reports gave the same totals, both logs paged, and an XLSX export finished in the worker and raised the notification.
+
 ## Deviations from the docs
 - npm workspaces instead of pnpm.
 - React 19 instead of 18 (current stable).
@@ -114,6 +129,12 @@ Checked in the browser and with real postbacks through the router: lead then sal
 - Phase 4: offer cap counts live in the `offer_caps` table and the router syncs them every 5 s, so counts can trail by a few seconds.
 - Phase 4: S2S postbacks to private or local addresses are blocked unless `S2S_ALLOW_PRIVATE=true`.
 - Phase 4: conversion sync to ad platforms (Facebook, Google, TikTok) and cost import are left for Phase 8; the custom metrics page arrived here instead of Phase 5 because conversion types feed it.
+
+- Phase 5: exports run in the worker from a PostgreSQL job table instead of BullMQ (no Redis on the machine).
+- Phase 5: raw-click reports count CPC revenue from the offer's current payout; hourly-total reports use the payout at click time.
+- Phase 5: tree view children reuse the report endpoint with "equals" filters on the parent values instead of a separate tree endpoint.
+- Phase 5: Black and White value lists also apply to text filters (sub ID, keyword, site, ISP…), not only IP.
+- Phase 5: no Redis cache for grids and reports yet; reports run with a 30 s time limit.
 
 ## Log
 - 2026-12-16: Plan and docs completed.

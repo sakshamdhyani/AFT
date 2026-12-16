@@ -127,7 +127,9 @@ export function compileFilter(f: FilterDef, raw: Pick<RawCampaign, 'lists' | 'ge
   const out: CompiledFilter = { def: f, negate: !!f.negate && f.type !== 'limit', label: filterLabel(f) };
   const values = (f.values ?? []).map(String);
   if (kind && typeof kind === 'object') {
-    out.matcher = compileMatcher(values, kind);
+    // Value lists (Black and White lists) add their lines to the filter's own values.
+    const listed = (f.lists ?? []).flatMap((id) => raw.lists[String(id)] ?? []);
+    out.matcher = compileMatcher([...values, ...listed], kind);
   } else if (kind === 'set') {
     const codes = values
       .flatMap((v) => v.split(/[\s,]+/))

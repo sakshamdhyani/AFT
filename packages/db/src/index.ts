@@ -9,3 +9,5 @@ export * from './partitions.js';
 export * from './conversions.js';
 export * from './currency.js';
 export * from './s2s.js';
+export * from './reports.js';
+export * from './exports.js';
