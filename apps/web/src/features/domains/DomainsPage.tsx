@@ -266,7 +266,7 @@ export function DomainsPage() {
             : 'No domains yet. Add one and point its A record to the server IP.'}
         </div>
       ) : (
-        <div className="grid-wrap">
+        <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
           <table className="table grid domains-table">
             <thead>
               <tr>

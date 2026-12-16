@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useMe } from '../api/hooks';
+import { PageErrorBoundary } from '../components/ErrorBoundary';
 import { Spinner } from '../components/ui';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -17,11 +18,16 @@ export function Layout() {
   if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
       <TopBar me={me} />
       <div className="shell-body">
         <Sidebar me={me} />
-        <main className="page">
-          <Outlet context={me} />
+        <main className="page" id="main">
+          <PageErrorBoundary resetKey={location.pathname}>
+            <Outlet context={me} />
+          </PageErrorBoundary>
         </main>
       </div>
     </div>

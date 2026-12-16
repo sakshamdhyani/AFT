@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { strongShade } from '../../lib/branding';
 import { Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useBranding } from '../../api/hooks';
@@ -9,6 +10,12 @@ import { Button, Field, Input, PageHeader, Spinner } from '../../components/ui';
 import { toast } from '../../lib/toast';
 
 const DEFAULT_COLOR = '#4cc15a';
+
+/** The button shade the panel will use for this colour (white text, AA contrast). */
+const previewStrong = (hex: string) =>
+  `#${strongShade([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)))
+    .map((v) => Math.round(v).toString(16).padStart(2, '0'))
+    .join('')}`;
 
 function readImage(file: File, maxKb: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -165,7 +172,17 @@ export function BrandingPage() {
         />
       </div>
       <h2 className="section-title">Preview</h2>
-      <div className="brand-preview" style={{ ['--primary' as string]: draft.primary_color }}>
+      <div
+        className="brand-preview"
+        style={
+          /^#[0-9a-f]{6}$/i.test(draft.primary_color)
+            ? {
+                ['--primary' as string]: draft.primary_color,
+                ['--primary-strong' as string]: previewStrong(draft.primary_color),
+              }
+            : undefined
+        }
+      >
         <div className="brand-preview-bar">
           <span className="logo">
             {draft.logo ? <img src={draft.logo} alt="" /> : draft.app_name || 'AFT'}
@@ -175,7 +192,14 @@ export function BrandingPage() {
           <button
             className="btn btn-primary"
             type="button"
-            style={{ background: draft.primary_color, borderColor: draft.primary_color }}
+            style={
+              /^#[0-9a-f]{6}$/i.test(draft.primary_color)
+                ? {
+                    background: previewStrong(draft.primary_color),
+                    borderColor: previewStrong(draft.primary_color),
+                  }
+                : undefined
+            }
           >
             Create
           </button>

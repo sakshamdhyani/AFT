@@ -8,7 +8,7 @@ import { Checkbox } from '../../components/controls';
 import { DateRangePicker } from '../../components/DateRangePicker';
 import { Modal } from '../../components/Modal';
 import { MultiSelect } from '../../components/MultiSelect';
-import { SERIES_COLORS, StatsChart } from '../../components/StatsChart';
+import { StatsChart, TILE_COLORS } from '../../components/StatsChart';
 import { Button, PageHeader, Spinner } from '../../components/ui';
 import { formatMetric, metricTone } from '../../grid/format';
 import { resolveRange, type RangeState } from '../../lib/dates';
@@ -118,7 +118,7 @@ export function DashboardPage() {
           <div
             key={m.key}
             className="kpi-tile"
-            style={{ ['--tile' as string]: SERIES_COLORS[i % SERIES_COLORS.length] }}
+            style={{ ['--tile' as string]: TILE_COLORS[i % TILE_COLORS.length] }}
           >
             <div className="kpi-label">{m.label}</div>
             <div className={`kpi-value ${metricTone(d?.tiles[m.key], m)}`}>

@@ -315,7 +315,7 @@ function LogPage({
       </div>
       {showFilters && <LogFilters value={filters} onChange={setFilters} />}
       {data.isError && <div className="form-error">{errorText(data.error)}</div>}
-      <div className="grid-wrap">
+      <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
         <table className="table grid log-grid">
           <thead>
             <tr>

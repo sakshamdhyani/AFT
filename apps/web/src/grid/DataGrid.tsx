@@ -115,7 +115,7 @@ export function DataGrid(p: DataGridProps) {
   };
 
   return (
-    <div className="grid-wrap">
+    <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
       <div className={`grid-scroll ${p.fetching ? 'fetching' : ''}`}>
         <table className="table data-grid">
           <thead>

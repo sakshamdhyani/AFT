@@ -16,6 +16,26 @@ const toHex = (rgb: number[]) =>
     )
     .join('')}`;
 
+/** WCAG relative luminance of an sRGB colour (0–255 channels). */
+const relLum = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+
+/** The colour darkened until white text on it reaches 4.6:1 (WCAG AA for normal text). */
+export function strongShade(rgb: number[]): number[] {
+  let k = 1;
+  let c = rgb;
+  while (k > 0.2 && 1.05 / (relLum(c) + 0.05) < 4.6) {
+    k -= 0.02;
+    c = rgb.map((v) => v * k);
+  }
+  return c;
+}
+
 /** Applies Settings → Branding to the page: name, primary colour, favicon. Renders nothing. */
 export function BrandingEffect() {
   const b = useBranding().data;
@@ -32,6 +52,9 @@ export function BrandingEffect() {
       root.setProperty('--primary', b.primary_color);
       root.setProperty('--primary-hover', toHex(rgb.map((v) => v * 0.88)));
       root.setProperty('--primary-text', lum > 0.55 ? '#0f1a10' : '#ffffff');
+      const strong = strongShade(rgb);
+      root.setProperty('--primary-strong', toHex(strong));
+      root.setProperty('--primary-strong-hover', toHex(strong.map((v) => v * 0.86)));
     }
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {

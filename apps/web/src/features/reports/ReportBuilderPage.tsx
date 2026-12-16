@@ -613,7 +613,7 @@ function TableReport({
   if (!q.data) return <Spinner />;
   return (
     <>
-      <div className="grid-wrap">
+      <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
         <table className="table grid">
           <thead>
             <tr>
@@ -687,7 +687,7 @@ function TreeReport({
   const label = def.groupings.map((g) => dims.find((d) => d.key === g)?.label ?? g).join(' › ');
   return (
     <>
-      <div className="grid-wrap">
+      <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
         <table className="table grid tree-table">
           <thead>
             <tr>

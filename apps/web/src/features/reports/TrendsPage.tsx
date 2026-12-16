@@ -116,7 +116,7 @@ export function TrendsPage() {
           <Spinner />
         )}
       </div>
-      <div className="grid-wrap">
+      <div className="grid-wrap" tabIndex={0} role="region" aria-label="Table">
         <table className="table grid trend-table">
           <thead>
             <tr>

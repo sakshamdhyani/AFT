@@ -238,19 +238,19 @@ h3 {
 }
 
 .btn-primary {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
   color: #fff;
   font-weight: 500;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-strong-hover);
 }
 
 .btn-danger {
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--danger-strong);
+  border-color: var(--danger-strong);
   color: #fff;
 }
 
@@ -821,7 +821,7 @@ code {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--danger);
+  background: var(--danger-strong);
 }
 
 .segmented {
@@ -851,7 +851,7 @@ code {
   pointer-events: none;
 }
 .segment.active {
-  background: var(--primary);
+  background: var(--primary-strong);
   color: #fff;
 }
 .segment:has(input:focus-visible) {
@@ -891,7 +891,7 @@ code {
   transition: transform 0.15s;
 }
 .toggle input:checked + .toggle-track {
-  background: var(--primary);
+  background: var(--primary-strong);
 }
 .toggle input:checked + .toggle-track::after {
   transform: translateX(16px);
@@ -1125,7 +1125,7 @@ code {
   z-index: 3;
 }
 .th-resize:hover {
-  background: var(--primary);
+  background: var(--primary-strong);
   opacity: 0.5;
 }
 .data-grid td {
@@ -1420,7 +1420,7 @@ code {
   padding: 0 6px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
-  background: var(--primary);
+  background: var(--primary-strong);
   color: var(--primary-text);
   border-color: var(--primary);
   flex: none;
@@ -1797,7 +1797,6 @@ code {
 }
 .kpi-label {
   font-size: 12px;
-  opacity: 0.85;
 }
 .kpi-value {
   font-size: 22px;
@@ -2035,7 +2034,7 @@ th.sortable button {
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--danger);
+  background: var(--danger-strong);
   color: #fff;
   font-size: 10px;
   line-height: 16px;
@@ -2081,7 +2080,7 @@ th.sortable button {
   background: var(--link);
 }
 .notif-item.unread.lvl-error .notif-dot {
-  background: var(--danger);
+  background: var(--danger-strong);
 }
 .notif-text {
   display: flex;
@@ -2564,4 +2563,20 @@ kbd {
   margin: 8px 0;
   background: #fff;
   border-radius: 4px;
+}
+
+/* Keyboard users jump past the top bar and menu (visible only when focused). */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -40px;
+  z-index: 1000;
+  padding: 6px 12px;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.skip-link:focus {
+  top: 8px;
 }

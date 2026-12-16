@@ -90,7 +90,7 @@ export function MultiSelect({
       <button
         type="button"
         className="input multi-select-btn"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

@@ -28,6 +28,22 @@ export const SERIES_COLORS = [
   '#b07cc6',
 ];
 
+/** The same hues darkened for tiles with white text on them (WCAG AA contrast). */
+export const TILE_COLORS = [
+  '#2f6fde',
+  '#7c4ddb',
+  '#c2185b',
+  '#737823',
+  '#ae5f1c',
+  '#198175',
+  '#137e97',
+  '#7f7322',
+  '#b95449',
+  '#5571b2',
+  '#33833d',
+  '#8c639e',
+];
+
 /**
  * Area/line chart with two Y axes: counts and percentages on the left, money on the right
  * (docs/AFT-UI-spec.md §2.7). The legend toggles each series.

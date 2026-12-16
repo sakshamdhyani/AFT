@@ -32,6 +32,7 @@
     "e2e": "tsx --conditions=@aft/source --env-file-if-exists=.env e2e/prepare.ts && playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
