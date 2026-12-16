@@ -4,6 +4,7 @@ import { LoginPage } from '../features/login/LoginPage';
 import { SetupPage } from '../features/setup/SetupPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { BrandingPage } from '../features/settings/BrandingPage';
 import {
   BotListsPage,
   MainSettingsPage,
@@ -123,6 +124,11 @@ const BUILT: Record<string, React.ReactNode> = {
   '/settings/system': (
     <AdminOnly>
       <SystemSettingsPage />
+    </AdminOnly>
+  ),
+  '/settings/branding': (
+    <AdminOnly>
+      <BrandingPage />
     </AdminOnly>
   ),
   '/settings/privacy': (

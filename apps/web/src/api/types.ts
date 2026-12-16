@@ -47,5 +47,6 @@ export interface ApiKey {
 export interface Branding {
   app_name: string;
   logo: string | null;
+  favicon: string | null;
   primary_color: string;
 }

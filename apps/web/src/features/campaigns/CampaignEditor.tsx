@@ -29,6 +29,7 @@ import {
 } from '../../components/controls';
 import { Button, Field, Input, Select, Spinner } from '../../components/ui';
 import { canCreate, canEdit } from '../../grid/EntityListPage';
+import { appName } from '../../lib/branding';
 import { toast } from '../../lib/toast';
 import { EntityPicker, GroupPicker } from '../catalogue/common';
 import { ParametersTable, type ParamDef } from '../catalogue/TrafficSources';
@@ -236,7 +237,7 @@ export function CampaignEditorPage() {
 
   const savedName = isNew ? '' : (loaded.data?.name ?? '');
   useEffect(() => {
-    document.title = `${savedName ? `Campaign: ${savedName}` : 'New campaign'} \u00b7 AFT`;
+    document.title = `${savedName ? `Campaign: ${savedName}` : 'New campaign'} \u00b7 ${appName()}`;
   }, [savedName]);
 
   const dirty = JSON.stringify(form) !== base;

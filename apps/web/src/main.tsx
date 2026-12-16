@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRoutes } from './app/AppRoutes';
 import { Toasts } from './components/Toasts';
+import { BrandingEffect } from './lib/branding';
 import './styles/tokens.css';
 import './styles/app.css';
 
@@ -17,6 +18,7 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter basename="/admin">
         <AppRoutes />
         <Toasts />
+        <BrandingEffect />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

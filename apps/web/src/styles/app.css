@@ -2249,3 +2249,53 @@ th.sortable button {
   display: block;
   margin-top: 6px;
 }
+.image-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.image-pick-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  height: 40px;
+  padding: 4px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.image-pick-preview img {
+  max-height: 32px;
+  max-width: 200px;
+}
+.color-input {
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+.brand-preview {
+  max-width: 480px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.brand-preview-bar {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.brand-preview-bar img {
+  max-height: 28px;
+}
+.brand-preview-body {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 14px;
+}

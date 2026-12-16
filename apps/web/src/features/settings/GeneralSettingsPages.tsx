@@ -178,7 +178,11 @@ export function MainSettingsPage() {
           min={1}
           max={60}
         />
-        <Check d={d} k="main.campaign_autosave" hint="Save the campaign editor a few seconds after each change.">
+        <Check
+          d={d}
+          k="main.campaign_autosave"
+          hint="Save the campaign editor a few seconds after each change."
+        >
           Enable campaign autosave
         </Check>
         <Check
@@ -188,7 +192,11 @@ export function MainSettingsPage() {
         >
           Admin dashboard accessible by IP
         </Check>
-        <Check d={d} k="main.tracking_cookies" hint="Campaign uniqueness can use a first-party cookie in the visitor's browser.">
+        <Check
+          d={d}
+          k="main.tracking_cookies"
+          hint="Campaign uniqueness can use a first-party cookie in the visitor's browser."
+        >
           Enable tracking cookies
         </Check>
         <Check
@@ -320,12 +328,18 @@ function ListEditor({
 export function BotListsPage() {
   const d = useDraft(BOT_KEYS);
   const qc = useQueryClient();
-  const lists = useQuery({ queryKey: ['settings', 'bot-lists'], queryFn: () => api<BotLists>('/settings/bot-lists') });
+  const lists = useQuery({
+    queryKey: ['settings', 'bot-lists'],
+    queryFn: () => api<BotLists>('/settings/bot-lists'),
+  });
   if (!d.q.data || !lists.data) return <Spinner />;
 
   const act = (kind: 'ips' | 'signatures') => async (action: 'add' | 'remove' | 'clear', text: string) => {
     try {
-      const r = await api<BotLists>(`/settings/bot-lists/${kind}`, { method: 'POST', body: { action, text } });
+      const r = await api<BotLists>(`/settings/bot-lists/${kind}`, {
+        method: 'POST',
+        body: { action, text },
+      });
       qc.setQueryData(['settings', 'bot-lists'], r);
       if (r.rejected_count)
         toast.error(
@@ -358,7 +372,11 @@ export function BotListsPage() {
         <Check d={d} k="bots.empty_ua_is_bot">
           Consider empty user-agent as a bot
         </Check>
-        <Check d={d} k="bots.spam_referrers" hint="Clicks referred by known referrer-spam sites count as bots.">
+        <Check
+          d={d}
+          k="bots.spam_referrers"
+          hint="Clicks referred by known referrer-spam sites count as bots."
+        >
           Enable Spambot list
         </Check>
         <Check d={d} k="bots.skip_cost" hint="Bot clicks get no cost when costs are updated.">
@@ -409,7 +427,13 @@ export function SystemSettingsPage() {
         <SaveButton d={d} />
       </PageHeader>
       <div className="settings-card">
-        <NumberField d={d} k="system.audit_retention_days" label="Audit log retention (days)" min={7} max={3650} />
+        <NumberField
+          d={d}
+          k="system.audit_retention_days"
+          label="Audit log retention (days)"
+          min={7}
+          max={3650}
+        />
         <NumberField
           d={d}
           k="system.lp_token_ttl_min"
@@ -437,7 +461,10 @@ export function SystemSettingsPage() {
             ]}
           />
         </Field>
-        <Field label="Report conversion date" hint="Which date a conversion counts on in reports, by default.">
+        <Field
+          label="Report conversion date"
+          hint="Which date a conversion counts on in reports, by default."
+        >
           <Segmented
             value={String(d.draft['system.report_conversion_date'] ?? 'conversion') as 'click' | 'conversion'}
             name="Report conversion date"
@@ -487,8 +514,8 @@ export function PrivacySettingsPage() {
           GDPR mode
         </Check>
         <p className="muted small">
-          AFT sends no usage data anywhere. Visitor IPs are stored with clicks for reports and are deleted with
-          them after the statistics retention period (Settings → System).
+          AFT sends no usage data anywhere. Visitor IPs are stored with clicks for reports and are deleted
+          with them after the statistics retention period (Settings → System).
         </p>
       </div>
     </>

@@ -166,28 +166,30 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { d
   );
 
   // Public subset of branding for the login page.
-  r.get(
-    '/settings/branding',
-    {
-      schema: {
-        tags: ['settings'],
-        response: {
-          200: z.object({ app_name: z.string(), logo: z.string().nullable(), primary_color: z.string() }),
-        },
-      },
-    },
-    async () => {
-      const row = await deps.db
-        .selectFrom('settings')
-        .select('value')
-        .where('key', '=', 'branding')
-        .executeTakeFirst();
-      const v = (row?.value ?? {}) as { app_name?: string; logo?: string | null; primary_color?: string };
-      return {
-        app_name: v.app_name ?? 'AFT',
-        logo: v.logo ?? null,
-        primary_color: v.primary_color ?? '#4cc15a',
-      };
-    },
+  r.get('/settings/branding', { schema: { tags: ['settings'], response: { 200: brandingOut } } }, async () =>
+    loadBranding(deps),
   );
 };
+
+const brandingOut = z.object({
+  app_name: z.string(),
+  logo: z.string().nullable(),
+  favicon: z.string().nullable(),
+  primary_color: z.string(),
+});
+export type Branding = z.infer<typeof brandingOut>;
+
+export async function loadBranding(deps: AppDeps): Promise<Branding> {
+  const row = await deps.db
+    .selectFrom('settings')
+    .select('value')
+    .where('key', '=', 'branding')
+    .executeTakeFirst();
+  const v = (row?.value ?? {}) as Partial<Branding>;
+  return {
+    app_name: v.app_name ?? 'AFT',
+    logo: v.logo ?? null,
+    favicon: v.favicon ?? null,
+    primary_color: v.primary_color ?? '#4cc15a',
+  };
+}

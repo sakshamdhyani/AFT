@@ -10,6 +10,7 @@ import type { AppDeps } from '../deps.js';
 import { audit } from '../audit.js';
 import { requireAdmin, requireAuth } from '../auth/plugin.js';
 import { isLoopback } from './domains.js';
+import { loadBranding } from './auth.js';
 
 /**
  * Settings → Main, Bot lists, System, Privacy (docs/AFT-UI-spec.md §4.16, docs/build/09 §7).
@@ -44,7 +45,10 @@ export const SETTING_SCHEMAS = {
   'main.admin_by_ip': bool,
   'main.tracking_cookies': bool,
   'main.ignore_prefetch': bool,
-  'main.param_aliases': z.partialRecord(z.enum(PARAM_KEYS as [string, ...string[]]), z.array(aliasName).max(20)),
+  'main.param_aliases': z.partialRecord(
+    z.enum(PARAM_KEYS as [string, ...string[]]),
+    z.array(aliasName).max(20),
+  ),
   'bots.extra_ua_list': bool,
   'bots.ip_list': bool,
   'bots.empty_ua_is_bot': bool,
@@ -63,9 +67,11 @@ export type SettingKey = keyof typeof SETTING_SCHEMAS;
 const KEYS = Object.keys(SETTING_SCHEMAS) as SettingKey[];
 
 const patchBody = z
-  .object(Object.fromEntries(KEYS.map((k) => [k, SETTING_SCHEMAS[k].optional()])) as {
-    [K in SettingKey]: z.ZodOptional<(typeof SETTING_SCHEMAS)[K]>;
-  })
+  .object(
+    Object.fromEntries(KEYS.map((k) => [k, SETTING_SCHEMAS[k].optional()])) as {
+      [K in SettingKey]: z.ZodOptional<(typeof SETTING_SCHEMAS)[K]>;
+    },
+  )
   .strict();
 
 export async function loadSettings(deps: AppDeps): Promise<Record<SettingKey, unknown>> {
@@ -134,6 +140,30 @@ async function writeUserRanges(deps: AppDeps, ranges: Range[]): Promise<number> 
   return cidrs.length;
 }
 
+/** An image as a data URL: PNG, JPEG, WebP, ICO or SVG, decoded size capped. Shown only through <img>. */
+const imageDataUrl = (maxKb: number) =>
+  z
+    .string()
+    .regex(
+      /^data:image\/(png|jpeg|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+=*$/,
+      'PNG, JPEG, WebP, ICO or SVG image',
+    )
+    .refine((v) => (v.length - v.indexOf(',') - 1) * 0.75 <= maxKb * 1024, `At most ${maxKb} KB`)
+    .nullable();
+
+const brandingBody = z
+  .object({
+    app_name: z.string().trim().min(1).max(40),
+    primary_color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Colour like #4cc15a')
+      .transform((v) => v.toLowerCase()),
+    logo: imageDataUrl(256),
+    favicon: imageDataUrl(64),
+  })
+  .partial()
+  .strict();
+
 export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { deps }) => {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const tags = ['settings'];
@@ -150,7 +180,9 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
   r.get('/settings/general', { preValidation: requireAdmin, schema: { tags } }, async () => {
     const [values, rates] = await Promise.all([
       loadSettings(deps),
-      deps.pool.query<{ currency: string }>('select trim(currency) as currency from exchange_rates order by 1'),
+      deps.pool.query<{ currency: string }>(
+        'select trim(currency) as currency from exchange_rates order by 1',
+      ),
     ]);
     const currencies = [...new Set(['USD', ...rates.rows.map((x) => x.currency.toUpperCase())])].sort();
     return { values, currencies, param_fields: PARAM_KEYS };
@@ -213,6 +245,35 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
     },
   );
 
+  // ---- Branding (Settings → Branding) ---------------------------------------------------------
+
+  r.patch(
+    '/settings/branding',
+    { preValidation: requireAdmin, schema: { tags, body: brandingBody } },
+    async (req) => {
+      const before = await loadBranding(deps);
+      const next = { ...before, ...req.body };
+      await deps.pool.query(
+        `insert into settings (key, value) values ('branding', $1::jsonb)
+         on conflict (key) do update set value = excluded.value, updated_at = now()`,
+        [JSON.stringify(next)],
+      );
+      // Images are logged by size only.
+      const brief = (b: typeof next) => ({
+        ...b,
+        logo: b.logo ? `${Math.round(b.logo.length / 1365)} KB image` : null,
+        favicon: b.favicon ? `${Math.round(b.favicon.length / 1365)} KB image` : null,
+      });
+      await audit(deps, req, {
+        action: 'update',
+        resource: 'branding',
+        before: brief(before),
+        after: brief(next),
+      });
+      return next;
+    },
+  );
+
   // ---- Bot lists -------------------------------------------------------------------------------
 
   const botListsOut = async () => {
@@ -238,7 +299,10 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
       preValidation: requireAdmin,
       schema: {
         tags,
-        body: z.object({ action: z.enum(['add', 'remove', 'clear']), text: z.string().max(5_000_000).default('') }),
+        body: z.object({
+          action: z.enum(['add', 'remove', 'clear']),
+          text: z.string().max(5_000_000).default(''),
+        }),
       },
     },
     async (req) => {
@@ -249,7 +313,8 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
       if (action !== 'clear') {
         const parsed = parseLines(text);
         bad = parsed.bad;
-        if (!parsed.ranges.length && !bad.length) throw new ValidationError('Enter IPs or ranges, one per line');
+        if (!parsed.ranges.length && !bad.length)
+          throw new ValidationError('Enter IPs or ranges, one per line');
         next = action === 'add' ? [...current, ...parsed.ranges] : subtractRanges(current, parsed.ranges);
       }
       const count = await writeUserRanges(deps, next);
@@ -268,7 +333,10 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
       preValidation: requireAdmin,
       schema: {
         tags,
-        body: z.object({ action: z.enum(['add', 'remove', 'clear']), text: z.string().max(1_000_000).default('') }),
+        body: z.object({
+          action: z.enum(['add', 'remove', 'clear']),
+          text: z.string().max(1_000_000).default(''),
+        }),
       },
     },
     async (req) => {
@@ -294,7 +362,11 @@ export const settingsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
           `delete from bot_signatures where source = 'user' and lower(substring) = any($1::text[])`,
           [items.map((x) => x.toLowerCase())],
         );
-      await audit(deps, req, { action: 'update', resource: 'bot_signatures', after: { action, count: items.length } });
+      await audit(deps, req, {
+        action: 'update',
+        resource: 'bot_signatures',
+        after: { action, count: items.length },
+      });
       return botListsOut();
     },
   );

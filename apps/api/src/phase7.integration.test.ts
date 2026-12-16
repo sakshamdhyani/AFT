@@ -182,4 +182,34 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
     const clear = await call(admin, 'POST', '/settings/bot-lists/ips', { action: 'clear' });
     expect(clear.json().ips).toEqual([]);
   });
+
+  it('saves branding with checked images and serves it publicly', async () => {
+    const png = `data:image/png;base64,${Buffer.from('\x89PNG fake').toString('base64')}`;
+    const ok = await call(admin, 'PATCH', '/settings/branding', {
+      app_name: '  Acme Tracker ',
+      primary_color: '#FF6600',
+      logo: png,
+    });
+    expect(ok.statusCode).toBe(200);
+    const pub = await call(null, 'GET', '/settings/branding');
+    expect(pub.json()).toEqual({
+      app_name: 'Acme Tracker',
+      primary_color: '#ff6600',
+      logo: png,
+      favicon: null,
+    });
+
+    const big = `data:image/png;base64,${Buffer.alloc(70 * 1024).toString('base64')}`;
+    expect((await call(admin, 'PATCH', '/settings/branding', { favicon: big })).statusCode).toBe(422);
+    expect(
+      (await call(admin, 'PATCH', '/settings/branding', { logo: 'data:text/html;base64,PHNjcmlwdD4=' }))
+        .statusCode,
+    ).toBe(422);
+    expect((await call(admin, 'PATCH', '/settings/branding', { primary_color: 'red' })).statusCode).toBe(422);
+    expect((await call(null, 'PATCH', '/settings/branding', { app_name: 'x' })).statusCode).toBe(401);
+    const a = await deps.pool.query(
+      `select diff->'after'->>'logo' as logo from audit_log where resource = 'branding'`,
+    );
+    expect(a.rows[0].logo).toMatch(/KB image$/);
+  });
 });

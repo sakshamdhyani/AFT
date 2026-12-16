@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { appName } from '../lib/branding';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
 
 type Variant = 'primary' | 'default' | 'danger' | 'ghost';
@@ -42,7 +43,7 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} \u00b7 AFT`;
+    document.title = `${title} \u00b7 ${appName()}`;
   }, [title]);
   return (
     <div className="page-header">

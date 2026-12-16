@@ -34,7 +34,13 @@ export function LoginPage() {
   return (
     <div className="center-page">
       <form className="auth-card" onSubmit={submit}>
-        <div className="logo auth-logo">{branding?.app_name ?? 'AFT'}</div>
+        <div className="logo auth-logo">
+          {branding?.logo ? (
+            <img src={branding.logo} alt={branding.app_name} />
+          ) : (
+            (branding?.app_name ?? 'AFT')
+          )}
+        </div>
         <Field label="Login">
           <Input
             autoFocus
