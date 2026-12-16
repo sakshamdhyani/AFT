@@ -26,6 +26,16 @@ export const envSchema = z.object({
     .enum(['true', 'false', '1', '0'])
     .default('false')
     .transform((v) => v === 'true' || v === '1'),
+  /** GitHub repository (owner/name) whose releases Maintenance → Update AFT offers. */
+  AFT_RELEASE_REPO: z
+    .string()
+    .regex(/^[\w.-]+\/[\w.-]+$/)
+    .default('sakshamdhyani/AFT'),
+  /** Daily check for a newer release (one request to api.github.com). */
+  UPDATE_CHECK: z
+    .enum(['true', 'false', '1', '0'])
+    .default('true')
+    .transform((v) => v === 'true' || v === '1'),
   ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
 });
 

@@ -357,6 +357,7 @@ configure() {
   env_set ENCRYPTION_KEY "${enc_key:-$(openssl rand -hex 32)}"
   env_set PUBLIC_IP "$PUBLIC_IP"
   env_set DATA_DIR "$DATA_DIR"
+  env_set AFT_RELEASE_REPO "$REPO"
   env_set API_HOST 127.0.0.1
   env_set API_PORT "$API_PORT"
   env_set ROUTER_HOST 127.0.0.1
@@ -462,14 +463,20 @@ EOF
 install_services() {
   step "Installing the AFT services"
   local f
-  for f in aft-api.service aft-router.service aft-worker.service aft.target aft-backup.service aft-backup.timer; do
-    sed "s|^ReadWritePaths=/var/lib/aft|ReadWritePaths=$DATA_DIR|" "$RELEASE/deploy/systemd/$f" >"/etc/systemd/system/$f"
+  for f in aft-api.service aft-router.service aft-worker.service aft.target aft-backup.service aft-backup.timer \
+    aft-update.path aft-update.service; do
+    [ -f "$RELEASE/deploy/systemd/$f" ] || continue
+    sed -e "s|^ReadWritePaths=/var/lib/aft|ReadWritePaths=$DATA_DIR|" \
+      -e "s|^PathExists=/var/lib/aft/|PathExists=$DATA_DIR/|" "$RELEASE/deploy/systemd/$f" >"/etc/systemd/system/$f"
   done
+  # Maintenance -> Update AFT drops a request here; aft-update.path runs `aft update` as root.
+  install -d -m 0750 -o aft -g aft "$DATA_DIR/update"
   install -m 0755 "$RELEASE/deploy/aft" /usr/local/bin/aft
   systemctl daemon-reload
   systemctl enable aft-api aft-router aft-worker aft.target >/dev/null 2>&1
   systemctl enable --now aft-backup.timer >/dev/null 2>&1
-  ok "aft-api, aft-router, aft-worker, nightly backup timer, /usr/local/bin/aft"
+  [ -f /etc/systemd/system/aft-update.path ] && systemctl enable --now aft-update.path >/dev/null 2>&1
+  ok "aft-api, aft-router, aft-worker, nightly backup timer, update watcher, /usr/local/bin/aft"
 
   # Caddy: on-demand certificates for domains the router approves.
   local caddyfile=/etc/caddy/Caddyfile email_line="" ca_line=""

@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for update requests from the AFT admin panel
+
+[Path]
+# Written by aft-api (Maintenance -> Update AFT); install.sh replaces /var/lib/aft with DATA_DIR.
+PathExists=/var/lib/aft/update/request
+Unit=aft-update.service
+
+[Install]
+WantedBy=multi-user.target

@@ -24,6 +24,7 @@ import { ImportConversionsPage } from '../features/maintenance/ImportConversions
 import { LogsPage } from '../features/maintenance/LogsPage';
 import { SimulatePage } from '../features/maintenance/SimulatePage';
 import { DeleteStatsPage } from '../features/maintenance/DeleteStatsPage';
+import { UpdatePage } from '../features/maintenance/UpdatePage';
 import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
 import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
 import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
@@ -182,6 +183,11 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/delete_stats': (
     <AdminOnly>
       <DeleteStatsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/update': (
+    <AdminOnly>
+      <UpdatePage />
     </AdminOnly>
   ),
   '/ui-kit': (

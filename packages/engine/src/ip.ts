@@ -121,7 +121,7 @@ export function bigIntToIp(n: bigint): string {
   // Compress the longest run of zero groups.
   let best = -1;
   let bestLen = 0;
-  for (let i = 0; i < 8; ) {
+  for (let i = 0; i < 8;) {
     if (groups[i] !== '0') {
       i++;
       continue;

@@ -37,6 +37,7 @@ import {
   maintenanceRoutes,
   metricsRoute,
   simulateRoutes,
+  updateRoutes,
 } from './routes/maintenance.js';
 import { entityRoutes } from './entities/crud.js';
 import { ENTITIES } from './entities/defs.js';
@@ -161,6 +162,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(logRoutes, { deps });
         await api.register(simulateRoutes, { deps });
         await api.register(deleteStatsRoutes, { deps });
+        await api.register(updateRoutes, { deps, version: opts.version ?? '0.1.0' });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

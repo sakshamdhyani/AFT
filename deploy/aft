@@ -6,6 +6,9 @@
 #   aft setup-token            print a one-time link to create the first admin
 #   aft backup [--dir DIR]     database + landing pages + secrets -> DIR/aft-<time>.tar.zst (keeps 7)
 #   aft restore FILE [--yes]   stop AFT, restore a backup, migrate, start again
+#   aft update [VERSION] [--tarball FILE] [--no-backup]
+#                              install a release (default: the latest), migrate, restart; rolls back
+#                              to the previous release when it is not healthy within 2 minutes
 #   aft restart | logs [api|router|worker] | version
 #
 # Paths can be overridden for tests: AFT_ENV_FILE, AFT_HOME, AFT_BACKUP_DIR, AFT_KEEP, AFT_NO_SYSTEMD=1.
@@ -193,6 +196,152 @@ cmd_restore() {
   info "restore complete"
 }
 
+# ---- update (docs/build/09 §4) ------------------------------------------------------------------
+UPDATE_LOG=()
+STATUS_FILE=""
+
+# status STATE [MESSAGE]: progress for Maintenance -> Update AFT (DATA_DIR/update/status.json).
+update_status() {
+  [ -n "$STATUS_FILE" ] || return 0
+  local state="$1" msg="${2:-}" fin="" lines="" l
+  [ "$state" = running ] || fin="\"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
+  for l in "${UPDATE_LOG[@]}"; do lines="$lines$(json_str "$l"),"; done
+  printf '{"state": "%s", "from": %s, "to": %s, "started_at": "%s", %s "message": %s, "log": [%s]}\n' \
+    "$state" "$(json_str "$UPD_FROM")" "$(json_str "$UPD_TO")" "$UPD_STARTED" "$fin" "$(json_str "$msg")" "${lines%,}" \
+    >"$STATUS_FILE.tmp"
+  chmod 644 "$STATUS_FILE.tmp"
+  mv -f "$STATUS_FILE.tmp" "$STATUS_FILE"
+}
+json_str() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\000-\037')"; }
+step_log() {
+  info "$*"
+  UPDATE_LOG+=("$(date -u +%H:%M:%S) $*")
+  update_status running "$*"
+}
+update_fail() {
+  UPDATE_LOG+=("$(date -u +%H:%M:%S) $*")
+  update_status failed "$*"
+  die "$*"
+}
+
+cmd_update() {
+  local version="latest" tarball="" backup=1 requested=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --tarball) tarball="$2"; shift 2 ;;
+      --tarball=*) tarball="${1#*=}"; shift ;;
+      --no-backup) backup=0; shift ;;
+      --requested) requested=1; shift ;;
+      -*) die "unknown option $1" ;;
+      *) version="${1#v}"; shift ;;
+    esac
+  done
+  [ "$(id -u)" = 0 ] || [ "${AFT_NO_SYSTEMD:-0}" = 1 ] || die "run as root: sudo aft update"
+  load_env
+  local repo="${AFT_RELEASE_REPO:-sakshamdhyani/AFT}"
+  local udir="$DATA_DIR/update"
+  if [ "$requested" = 1 ]; then
+    # Started by aft-update.path after the admin panel wrote the request.
+    [ -f "$udir/request" ] || exit 0
+    version="$(sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' "$udir/request" | head -1)"
+    rm -f "$udir/request"
+    [ -n "$version" ] || die "bad update request"
+  fi
+  case "$version" in latest | [0-9]*.[0-9]*.[0-9]*) ;; *) die "bad version: $version" ;; esac
+  mkdir -p "$udir"
+  STATUS_FILE="$udir/status.json"
+  UPD_FROM="$(basename "$(readlink "$CURRENT" 2>/dev/null || echo none)")"
+  UPD_TO="$version"
+  UPD_STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exec 9>"$udir/.lock"
+  if command -v flock >/dev/null; then flock -n 9 || die "an update is already running"; fi
+
+  trap 'update_status failed "the update stopped at an unexpected error; see journalctl -u aft-update"' ERR
+  local work file sum
+  work="$(mktemp -d)"
+  WORK="$work"
+  if [ -n "$tarball" ]; then
+    [ -f "$tarball" ] || update_fail "no such file: $tarball"
+    file="$tarball"
+    version="$(basename "$file" | sed -n 's/^aft-\(.*\)\.tar\.gz$/\1/p')"
+    [ -n "$version" ] || update_fail "the tarball must be named aft-<version>.tar.gz"
+    UPD_TO="$version"
+    if [ -f "$file.sha256" ]; then
+      sum="$(awk '{print $1}' "$file.sha256")"
+      echo "$sum  $file" | sha256sum -c --quiet - || update_fail "checksum mismatch for $file"
+    fi
+  else
+    if [ "$version" = latest ]; then
+      step_log "asking GitHub for the latest release of $repo"
+      version="$(curl -fsSL -m 20 "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)"
+      [ -n "$version" ] || update_fail "no published release found for $repo"
+      UPD_TO="$version"
+    fi
+    local base="https://github.com/$repo/releases/download/v$version"
+    file="$work/aft-$version.tar.gz"
+    step_log "downloading aft $version"
+    curl -fsSL --retry 3 -o "$file" "$base/aft-$version.tar.gz" || update_fail "could not download $base/aft-$version.tar.gz"
+    curl -fsSL --retry 3 -o "$file.sha256" "$base/aft-$version.tar.gz.sha256" || update_fail "could not download the checksum"
+    sum="$(awk '{print $1}' "$file.sha256")"
+    echo "$sum  $file" | sha256sum -c --quiet - || update_fail "checksum mismatch: the download is damaged"
+  fi
+  step_log "checksum ok"
+
+  local prev dest="$AFT_HOME/releases/$version"
+  prev="$(readlink "$CURRENT" 2>/dev/null || true)"
+  [ "$prev" != "$dest" ] || { UPDATE_LOG+=("already on $version"); update_status ok "already on $version"; info "already on $version"; return 0; }
+  if [ ! -f "$dest/VERSION" ]; then
+    tar -xzf "$file" -C "$work"
+    [ -f "$work/aft-$version/apps/api/dist/main.js" ] || update_fail "the tarball does not look like an AFT release"
+    [ "$(id -u)" = 0 ] && chown -R root:root "$work/aft-$version"
+    rm -rf "$dest"
+    mv "$work/aft-$version" "$dest"
+  fi
+  step_log "unpacked to $dest"
+
+  if [ "$backup" = 1 ]; then
+    step_log "backing up before the update"
+    cmd_backup >/dev/null || update_fail "backup failed; nothing was changed (use --no-backup to skip it)"
+  fi
+
+  # Migrations are backward compatible for one release, so the running version keeps working.
+  step_log "migrating the database"
+  (cd "$dest" && node packages/db/dist/cli.js migrate && node packages/db/dist/cli.js seed) >/dev/null ||
+    update_fail "migrations failed; still running $(basename "$prev")"
+
+  if [ -f "$dest/deploy/aft" ] && [ "${AFT_NO_SYSTEMD:-0}" != 1 ]; then
+    install -m 0755 "$dest/deploy/aft" /usr/local/bin/aft.new && mv -f /usr/local/bin/aft.new /usr/local/bin/aft
+  fi
+  ln -sfn "$dest" "$AFT_HOME/current.new"
+  mv -T "$AFT_HOME/current.new" "$CURRENT"
+  step_log "restarting on $version"
+  systemd restart aft.target || true
+  if wait_healthy; then
+    UPDATE_LOG+=("$(date -u +%H:%M:%S) healthy on $version")
+    update_status ok "updated to $version"
+    info "updated to $version"
+    # Keep the three newest releases.
+    # shellcheck disable=SC2012 # our own folder names
+    ls -1dt "$AFT_HOME"/releases/*/ 2>/dev/null | tail -n +4 | while read -r old; do
+      [ "${old%/}" = "$dest" ] || [ "${old%/}" = "$prev" ] || rm -rf "$old"
+    done
+    return 0
+  fi
+  if [ -n "$prev" ] && [ -d "$prev" ]; then
+    UPDATE_LOG+=("$(date -u +%H:%M:%S) not healthy within 2 minutes, going back to $(basename "$prev")")
+    ln -sfn "$prev" "$AFT_HOME/current.new"
+    mv -T "$AFT_HOME/current.new" "$CURRENT"
+    if [ -f "$prev/deploy/aft" ] && [ "${AFT_NO_SYSTEMD:-0}" != 1 ]; then
+      install -m 0755 "$prev/deploy/aft" /usr/local/bin/aft.new && mv -f /usr/local/bin/aft.new /usr/local/bin/aft
+    fi
+    systemd restart aft.target || true
+    wait_healthy || true
+    update_status rolled_back "$version did not start; rolled back to $(basename "$prev")"
+    die "$version was not healthy; rolled back to $(basename "$prev") (see journalctl -u aft-api -u aft-router -u aft-worker)"
+  fi
+  update_fail "$version is not healthy and there is no previous release to go back to"
+}
+
 cmd_logs() {
   local unit="${1:-}"
   if [ -n "$unit" ]; then
@@ -208,11 +357,12 @@ case "${1:-}" in
   setup-token) shift; cmd_setup_token "$@" ;;
   backup) shift; cmd_backup "$@" ;;
   restore) shift; cmd_restore "$@" ;;
+  update) shift; cmd_update "$@" ;;
   restart) systemd restart aft.target && load_env && wait_healthy && info "restarted" ;;
   logs) shift; cmd_logs "$@" ;;
   version) basename "$(readlink "$CURRENT" 2>/dev/null || echo none)" ;;
   *)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

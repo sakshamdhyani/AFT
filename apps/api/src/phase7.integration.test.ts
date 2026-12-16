@@ -1,3 +1,4 @@
+import { checkLatestRelease, compareVersions } from '@aft/db';
 import { signSimulate } from './routes/maintenance.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -348,5 +349,48 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
       `select 1 from audit_log where action = 'delete_stats' and resource = 'statistics'`,
     );
     expect(a.rowCount).toBe(1);
+  });
+
+  it('shows the latest release and takes update requests (Phase 7.7)', async () => {
+    expect(compareVersions('0.10.0', '0.9.9')).toBe(1);
+    expect(compareVersions('v1.2.3', '1.2.3')).toBe(0);
+    expect(compareVersions('1.2', '1.2.1')).toBe(-1);
+    const fake = (async () =>
+      new Response(
+        JSON.stringify({
+          tag_name: 'v9.1.0',
+          name: 'AFT 9.1',
+          body: '- faster',
+          html_url: 'https://example.test/r',
+        }),
+        { status: 200 },
+      )) as typeof fetch;
+    await checkLatestRelease(deps.pool, 'owner/repo', fake);
+    let st = (await call(admin, 'GET', '/maintenance/update')).json();
+    expect(st).toMatchObject({
+      current: '0.1.0',
+      latest: { version: '9.1.0', notes: '- faster' },
+      update_available: true,
+      can_update: false,
+      pending: false,
+      status: null,
+    });
+    // Not installed with install.sh (no update folder) and not production: refused.
+    expect((await call(admin, 'POST', '/maintenance/update', { version: '9.1.0' })).statusCode).toBe(422);
+    await expect(checkLatestRelease(deps.pool, 'bad repo', fake)).rejects.toThrow(/bad release repository/);
+
+    mkdirSync(path.join(deps.dataDir, 'update'), { recursive: true });
+    writeFileSync(
+      path.join(deps.dataDir, 'update', 'status.json'),
+      JSON.stringify({
+        state: 'rolled_back',
+        from: '0.1.0',
+        to: '9.0.0',
+        message: 'rolled back',
+        log: ['a'],
+      }),
+    );
+    st = (await call(admin, 'GET', '/maintenance/update')).json();
+    expect(st.status).toMatchObject({ state: 'rolled_back', to: '9.0.0' });
   });
 });

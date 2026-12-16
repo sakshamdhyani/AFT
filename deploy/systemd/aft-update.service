@@ -1,0 +1,8 @@
+[Unit]
+Description=AFT update requested from the admin panel
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aft update --requested
+TimeoutStartSec=20min

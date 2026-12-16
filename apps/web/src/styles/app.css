@@ -2410,3 +2410,22 @@ tr.clickable {
   flex: 1;
   min-width: 0;
 }
+.update-version {
+  font-size: 26px;
+  font-weight: 600;
+  margin: 4px 0;
+}
+.update-run,
+.update-notes {
+  margin-top: 20px;
+  max-width: 900px;
+}
+.update-notes pre {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}

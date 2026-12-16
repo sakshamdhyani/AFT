@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
-import { readdir, readFile, stat, statfs } from 'node:fs/promises';
+import { readdir, readFile, rename, stat, statfs, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,9 +9,15 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { appSecret, env, NotFoundError, ValidationError } from '@aft/config';
-import { deleteStatistics, JOB_SCHEDULE } from '@aft/db';
+import {
+  checkLatestRelease,
+  compareVersions,
+  deleteStatistics,
+  JOB_SCHEDULE,
+  loadLatestRelease,
+} from '@aft/db';
 import type { AppDeps } from '../deps.js';
-import { requireAdmin } from '../auth/plugin.js';
+import { requireAdmin, requireUser } from '../auth/plugin.js';
 import { audit } from '../audit.js';
 import { isLoopback } from './domains.js';
 
@@ -713,3 +719,120 @@ function hourRange(fromIso: string, toIso: string): { from: Date; to: Date } {
     });
   return { from, to };
 }
+
+// ---- Update AFT (docs/build/09 §4) ----------------------------------------------------------
+
+/**
+ * The api runs unprivileged (NoNewPrivileges), so it cannot run `aft update` itself. It writes
+ * DATA_DIR/update/request; the root `aft-update.path` unit sees it and starts `aft update
+ * --requested`, which reports progress in DATA_DIR/update/status.json.
+ */
+export interface UpdateStatus {
+  state: 'running' | 'ok' | 'failed' | 'rolled_back';
+  from?: string;
+  to?: string;
+  started_at?: string;
+  finished_at?: string;
+  message?: string;
+  log?: string[];
+}
+
+export async function readUpdateStatus(dataDir: string): Promise<UpdateStatus | null> {
+  const text = await readFile(path.join(dataDir, 'update', 'status.json'), 'utf8').catch(() => null);
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as UpdateStatus;
+  } catch {
+    return null;
+  }
+}
+
+export const updateRoutes: FastifyPluginAsync<{ deps: AppDeps; version: string }> = async (
+  app,
+  { deps, version },
+) => {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+  const tags = ['maintenance'];
+  const dir = path.join(deps.dataDir, 'update');
+
+  const state = async () => {
+    const [latest, status, pending, managed] = await Promise.all([
+      loadLatestRelease(deps.pool),
+      readUpdateStatus(deps.dataDir),
+      stat(path.join(dir, 'request')).then(
+        () => true,
+        () => false,
+      ),
+      // install.sh creates the folder next to the aft-update.path unit; a source checkout has neither.
+      stat(dir).then(
+        (s) => s.isDirectory(),
+        () => false,
+      ),
+    ]);
+    const job = await deps.pool.query<{
+      last_error: string | null;
+      last_error_at: Date | null;
+      last_ok_at: Date | null;
+    }>(`select last_error, last_error_at, last_ok_at from job_runs where name = 'version_check'`);
+    const j = job.rows[0];
+    return {
+      current: version,
+      latest,
+      update_available: !!latest && version !== 'dev' && compareVersions(latest.version, version) > 0,
+      check_enabled: env().UPDATE_CHECK,
+      check_error:
+        j?.last_error && (!j.last_ok_at || (j.last_error_at && j.last_error_at > j.last_ok_at))
+          ? j.last_error
+          : null,
+      repo: env().AFT_RELEASE_REPO,
+      can_update: managed && env().NODE_ENV === 'production',
+      pending,
+      status,
+    };
+  };
+
+  r.get('/maintenance/update', { preValidation: requireAdmin, schema: { tags } }, state);
+
+  r.post('/maintenance/update/check', { preValidation: requireAdmin, schema: { tags } }, async () => {
+    try {
+      await checkLatestRelease(deps.pool, env().AFT_RELEASE_REPO);
+    } catch (e) {
+      throw new ValidationError(`Could not check for updates: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return state();
+  });
+
+  r.post(
+    '/maintenance/update',
+    {
+      preValidation: requireAdmin,
+      schema: { tags, body: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }) },
+    },
+    async (req, reply) => {
+      const s = await state();
+      if (!s.can_update)
+        throw new ValidationError(
+          'This server was not installed with install.sh; update it with `sudo aft update`',
+        );
+      if (s.pending || s.status?.state === 'running')
+        throw new ValidationError('An update is already running');
+      await writeFile(
+        path.join(dir, 'request.tmp'),
+        JSON.stringify({
+          version: req.body.version,
+          requested_by: requireUser(req).login,
+          at: new Date().toISOString(),
+        }),
+        { mode: 0o640 },
+      );
+      await rename(path.join(dir, 'request.tmp'), path.join(dir, 'request'));
+      await audit(deps, req, {
+        action: 'update',
+        resource: 'aft',
+        before: { version },
+        after: { version: req.body.version },
+      });
+      return reply.status(202).send(await state());
+    },
+  );
+};

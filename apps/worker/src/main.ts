@@ -20,6 +20,7 @@ import {
   retention,
   purgeArchive,
   runGeoUpdates,
+  checkLatestRelease,
 } from '@aft/db';
 
 /**
@@ -132,8 +133,21 @@ async function rates() {
   }
 }
 
+let lastVersionCheck = 0;
+async function versionCheck() {
+  if (!config.UPDATE_CHECK || Date.now() - lastVersionCheck < 86_400_000 - 60_000) return;
+  lastVersionCheck = Date.now();
+  try {
+    const r = await jobs.track('version_check', () => checkLatestRelease(pool, config.AFT_RELEASE_REPO));
+    logger.info({ latest: r.version }, 'version check');
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : err }, 'version check failed');
+  }
+}
+
 async function hourly() {
   await rates();
+  void versionCheck();
   void geoTick(false);
   try {
     const out = await jobs.track('maintenance', async () => {
