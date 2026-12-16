@@ -14,3 +14,4 @@ export * from './exports.js';
 export * from './domains.js';
 export * from './geo-update.js';
 export * from './jobs.js';
+export * from './delete-stats.js';

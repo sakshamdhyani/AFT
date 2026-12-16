@@ -125,7 +125,15 @@ export async function retention(
   return { dropped, logs: logs.rowCount ?? 0 };
 }
 
-const ARCHIVE_TABLES = ['flows', 'campaigns', 'landings', 'offers', 'traffic_sources', 'affiliate_networks', 'domains'];
+const ARCHIVE_TABLES = [
+  'flows',
+  'campaigns',
+  'landings',
+  'offers',
+  'traffic_sources',
+  'affiliate_networks',
+  'domains',
+];
 
 /**
  * Deletes archived (soft-deleted) records older than Settings → System → "Archive retention".

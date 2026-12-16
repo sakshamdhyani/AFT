@@ -23,6 +23,7 @@ import { CampaignsPage } from '../features/campaigns/CampaignsPage';
 import { ImportConversionsPage } from '../features/maintenance/ImportConversionsPage';
 import { LogsPage } from '../features/maintenance/LogsPage';
 import { SimulatePage } from '../features/maintenance/SimulatePage';
+import { DeleteStatsPage } from '../features/maintenance/DeleteStatsPage';
 import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
 import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
 import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
@@ -176,6 +177,11 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/simulate': (
     <AdminOnly>
       <SimulatePage />
+    </AdminOnly>
+  ),
+  '/maintenance/delete_stats': (
+    <AdminOnly>
+      <DeleteStatsPage />
     </AdminOnly>
   ),
   '/ui-kit': (

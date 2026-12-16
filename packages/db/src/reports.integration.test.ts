@@ -7,6 +7,7 @@ import { newSubid, type ClickRecord } from '@aft/engine';
 import { createPool } from './client.js';
 import { loadConvContext, processPostback } from './conversions.js';
 import { cleanupExports, processExports } from './exports.js';
+import { deleteStatistics } from './delete-stats.js';
 import { applyEvents } from './ingest.js';
 import { migrate, resetSchema } from './migrate.js';
 import { ensureConversionPartitions } from './partitions.js';
@@ -353,5 +354,82 @@ describe.skipIf(!url)('reports (integration)', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  // Last: it deletes data the other tests read.
+  it('deletes statistics and keeps the rollups equal to the raw data (Phase 7.6)', async () => {
+    const H = 3600_000;
+    // A conversion inside the range on a click made before it.
+    const old = await pool.query<{ subid: string }>(
+      `select subid from clicks where campaign_id = $1 and created_at < $2 and subid not in (select subid from conversions) limit 1`,
+      [ids.c1, new Date(base + 2 * H)],
+    );
+    const ctx = await loadConvContext(pool);
+    await processPostback(pool, ctx, {
+      params: { subid: old.rows[0]!.subid, status: 'lead', payout: '4' },
+      receivedAt: new Date(base + 15 * H + 120_000).toISOString(),
+      ip: null,
+      method: 'GET',
+      source: 'postback',
+    });
+    /** Rollups vs raw rows, per table, campaign and hour (cpc revenue has no raw row). */
+    const mismatches = async () =>
+      (
+        await pool.query(
+          `with raw as (
+             select 'stats_hourly' t, campaign_id, hour, sum(clicks) clicks, jsonb_strip_nulls(jsonb_object_agg(coalesce(k, '-'), n)) conv from (
+               select campaign_id, date_trunc('hour', created_at, 'UTC') as hour, count(*) clicks, null::text k, null::bigint n from clicks group by 1, 2
+               union all
+               select campaign_id, date_trunc('hour', created_at, 'UTC'), 0, type_key, count(*) from conversions group by 1, 2, 4
+             ) x group by 1, 2, 3
+             union all
+             select 'stats_hourly_by_click_date', campaign_id, hour, sum(clicks), jsonb_strip_nulls(jsonb_object_agg(coalesce(k, '-'), n)) from (
+               select campaign_id, date_trunc('hour', created_at, 'UTC') as hour, count(*) clicks, null::text k, null::bigint n from clicks group by 1, 2
+               union all
+               select campaign_id, date_trunc('hour', click_created_at, 'UTC'), 0, type_key, count(*) from conversions group by 1, 2, 4
+             ) x group by 1, 2, 3
+           ),
+           roll as (
+             select 'stats_hourly' t, campaign_id, hour, sum(clicks) clicks, jsonb_num_add_agg(conv) conv from stats_hourly group by 1, 2, 3
+             union all
+             select 'stats_hourly_by_click_date', campaign_id, hour, sum(clicks), jsonb_num_add_agg(conv) from stats_hourly_by_click_date group by 1, 2, 3
+           )
+           select coalesce(r.t, o.t) t, coalesce(r.campaign_id, o.campaign_id) c, coalesce(r.hour, o.hour) h,
+                  r.clicks raw_clicks, o.clicks roll_clicks, r.conv raw_conv, o.conv roll_conv
+           from raw r full join roll o on o.t = r.t and o.campaign_id = r.campaign_id and o.hour = r.hour
+           where coalesce(r.clicks, 0) <> coalesce(o.clicks, 0) or coalesce(r.conv, '{}') - '-' <> coalesce(o.conv, '{}')`,
+        )
+      ).rows;
+    await pool.query(`create or replace function jsonb_num_add_agg_sf(a jsonb, b jsonb) returns jsonb language sql as
+      $$ select jsonb_num_add(coalesce(a, '{}'), coalesce(b, '{}')) $$`);
+    await pool.query(
+      `create or replace aggregate jsonb_num_add_agg(jsonb) (sfunc = jsonb_num_add_agg_sf, stype = jsonb, initcond = '{}')`,
+    );
+    expect(await mismatches()).toEqual([]);
+
+    const from = new Date(base + 12 * H);
+    const to = new Date(base + 24 * H);
+    const before = await pool.query<{ campaign_id: string; n: string }>(
+      `select campaign_id::text, count(*)::text n from clicks group by 1 order by 1`,
+    );
+    const inRange = await pool.query<{ n: string }>(
+      'select count(*)::text n from clicks where campaign_id = $1 and created_at >= $2 and created_at < $3',
+      [ids.c1, from, to],
+    );
+    const res = await deleteStatistics(pool, { campaignIds: [ids.c1!], from, to });
+    expect(res.clicks).toBe(Number(inRange.rows[0]!.n));
+    expect(res.clicks).toBeGreaterThan(5);
+    // Clicks 20 and 24 (converted later) and the in-range lead on an older click.
+    expect(res.conversions).toBe(3);
+    expect(await mismatches()).toEqual([]);
+    const after = await pool.query<{ campaign_id: string; n: string }>(
+      `select campaign_id::text, count(*)::text n from clicks group by 1 order by 1`,
+    );
+    expect(after.rows.find((r) => r.campaign_id === ids.c2)).toEqual(
+      before.rows.find((r) => r.campaign_id === ids.c2),
+    );
+    await expect(
+      deleteStatistics(pool, { campaignIds: [ids.c1!], from: new Date(base + 1000), to }),
+    ).rejects.toThrow(/whole hours/);
   });
 });

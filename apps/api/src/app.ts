@@ -31,7 +31,13 @@ import { bwListRoutes } from './routes/bw-lists.js';
 import { adminHostGuard, domainRoutes } from './routes/domains.js';
 import { geoRoutes } from './routes/geo.js';
 import { settingsRoutes } from './routes/settings.js';
-import { logRoutes, maintenanceRoutes, metricsRoute, simulateRoutes } from './routes/maintenance.js';
+import {
+  deleteStatsRoutes,
+  logRoutes,
+  maintenanceRoutes,
+  metricsRoute,
+  simulateRoutes,
+} from './routes/maintenance.js';
 import { entityRoutes } from './entities/crud.js';
 import { ENTITIES } from './entities/defs.js';
 
@@ -154,6 +160,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(maintenanceRoutes, { deps, version: opts.version ?? '0.1.0' });
         await api.register(logRoutes, { deps });
         await api.register(simulateRoutes, { deps });
+        await api.register(deleteStatsRoutes, { deps });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

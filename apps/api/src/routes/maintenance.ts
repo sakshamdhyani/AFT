@@ -9,9 +9,10 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { appSecret, env, NotFoundError, ValidationError } from '@aft/config';
-import { JOB_SCHEDULE } from '@aft/db';
+import { deleteStatistics, JOB_SCHEDULE } from '@aft/db';
 import type { AppDeps } from '../deps.js';
 import { requireAdmin } from '../auth/plugin.js';
+import { audit } from '../audit.js';
 import { isLoopback } from './domains.js';
 
 /** Maintenance → Status (docs/AFT-UI-spec.md §8.11, docs/build/09 §6) and a Prometheus /metrics. */
@@ -642,4 +643,73 @@ export const simulateRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app,
 /** Same signature as the router's (apps/router/src/simulate.ts). */
 export function signSimulate(secret: string, body: string): string {
   return createHmac('sha256', secret).update(`aft-simulate:${body}`).digest('hex');
+}
+
+// ---- Delete statistics (docs/build/09 §9) ----------------------------------------------------
+
+export const deleteStatsRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { deps }) => {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+  const body = z.object({
+    campaign_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(5000),
+    from: z.string().datetime({ offset: true }),
+    to: z.string().datetime({ offset: true }),
+    /** The number of campaigns, typed by the user to confirm. */
+    confirm: z.number().int(),
+  });
+  r.post(
+    '/maintenance/delete-stats/preview',
+    { preValidation: requireAdmin, schema: { tags: ['maintenance'], body: body.omit({ confirm: true }) } },
+    async (req) => {
+      const { from, to } = hourRange(req.body.from, req.body.to);
+      const [clicks, convs] = await Promise.all([
+        deps.pool.query<{ n: string }>(
+          'select count(*)::text as n from clicks where campaign_id = any($1::bigint[]) and created_at >= $2 and created_at < $3',
+          [req.body.campaign_ids, from, to],
+        ),
+        deps.pool.query<{ n: string }>(
+          `select count(*)::text as n from conversions where campaign_id = any($1::bigint[])
+             and ((created_at >= $2 and created_at < $3) or (click_created_at >= $2 and click_created_at < $3))`,
+          [req.body.campaign_ids, from, to],
+        ),
+      ]);
+      return {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        clicks: Number(clicks.rows[0]?.n ?? 0),
+        conversions: Number(convs.rows[0]?.n ?? 0),
+      };
+    },
+  );
+  r.post(
+    '/maintenance/delete-stats',
+    { preValidation: requireAdmin, schema: { tags: ['maintenance'], body } },
+    async (req) => {
+      const b = req.body;
+      const ids = [...new Set(b.campaign_ids)];
+      if (b.confirm !== ids.length)
+        throw new ValidationError(`Type the number of campaigns (${ids.length}) to confirm`, {
+          fields: { confirm: 'Does not match' },
+        });
+      const { from, to } = hourRange(b.from, b.to);
+      const res = await deleteStatistics(deps.pool, { campaignIds: ids, from, to });
+      await audit(deps, req, {
+        action: 'delete_stats',
+        resource: 'statistics',
+        after: { campaign_ids: ids, from: from.toISOString(), to: to.toISOString(), ...res },
+      });
+      return { ...res, from: from.toISOString(), to: to.toISOString() };
+    },
+  );
+};
+
+/** Widens a range to whole UTC hours (rollups are hourly). */
+function hourRange(fromIso: string, toIso: string): { from: Date; to: Date } {
+  const H = 3_600_000;
+  const from = new Date(Math.floor(Date.parse(fromIso) / H) * H);
+  const to = new Date(Math.ceil(Date.parse(toIso) / H) * H);
+  if (to <= from)
+    throw new ValidationError('The end of the range must be after its start', {
+      fields: { to: 'Before start' },
+    });
+  return { from, to };
 }

@@ -326,4 +326,27 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
     expect(bad.statusCode).toBe(422);
     expect(signSimulate('k', '{}')).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it('deletes statistics only with the campaign count typed', async () => {
+    const id = (
+      await deps.pool.query(`insert into campaigns (name, alias) values ('Wipe', 'wipe1') returning id::text`)
+    ).rows[0].id as string;
+    const range = { campaign_ids: [id], from: '2026-12-01T00:30:00+05:30', to: '2026-12-02T00:00:00+05:30' };
+    const pre = await call(admin, 'POST', '/maintenance/delete-stats/preview', range);
+    expect(pre.json()).toEqual({
+      from: '2026-11-30T19:00:00.000Z',
+      to: '2026-12-01T19:00:00.000Z',
+      clicks: 0,
+      conversions: 0,
+    });
+    expect(
+      (await call(admin, 'POST', '/maintenance/delete-stats', { ...range, confirm: 2 })).statusCode,
+    ).toBe(422);
+    const ok = await call(admin, 'POST', '/maintenance/delete-stats', { ...range, confirm: 1 });
+    expect(ok.json()).toMatchObject({ clicks: 0, conversions: 0 });
+    const a = await deps.pool.query(
+      `select 1 from audit_log where action = 'delete_stats' and resource = 'statistics'`,
+    );
+    expect(a.rowCount).toBe(1);
+  });
 });
