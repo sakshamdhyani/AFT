@@ -6,7 +6,23 @@ import { Tabs } from '../../components/controls';
 import { PageHeader, Spinner } from '../../components/ui';
 import { formatDateTime } from '../../grid/format';
 
-type Kind = 'postbacks' | 's2s';
+type Kind = 'postbacks' | 's2s' | 'ssl';
+
+interface SslRow {
+  id: string;
+  at: string;
+  domain: string | null;
+  event: string;
+  message: string | null;
+}
+const SSL_EVENTS: Record<string, string> = {
+  awaiting_dns: 'Awaiting DNS',
+  requesting_cert: 'Requesting certificate',
+  ok: 'OK',
+  error: 'Error',
+  suspended: 'Suspended',
+  cert_renewed: 'Certificate renewed',
+};
 
 interface PostbackRow {
   id: string;
@@ -46,7 +62,7 @@ const PB_RESULTS = [
 ];
 const GOOD = new Set(['created', 'updated', 'duplicate']);
 
-/** Maintenance → Logs: postbacks received and S2S postbacks sent (more kinds arrive in Phase 7). */
+/** Maintenance → Logs: postbacks received, S2S postbacks sent and domain/SSL events (more kinds arrive in Phase 7). */
 export function LogsPage() {
   const [kind, setKind] = useState<Kind>('postbacks');
   const [search, setSearch] = useState('');
@@ -67,7 +83,7 @@ export function LogsPage() {
   const logs = useQuery({
     queryKey: ['logs', kind, params.toString()],
     queryFn: () =>
-      api<{ items: (PostbackRow | S2sRow)[]; total: number }>(
+      api<{ items: (PostbackRow | S2sRow | SslRow)[]; total: number }>(
         `/maintenance/logs/${kind}?${params.toString()}`,
       ),
     placeholderData: keepPreviousData,
@@ -88,6 +104,7 @@ export function LogsPage() {
         tabs={[
           { key: 'postbacks', label: 'Postbacks' },
           { key: 's2s', label: 'S2S postbacks' },
+          { key: 'ssl', label: 'SSL' },
         ]}
       />
       <div className="toolbar" style={{ marginTop: 12 }}>
@@ -95,7 +112,13 @@ export function LogsPage() {
           className="input"
           style={{ width: 280 }}
           aria-label="Search logs"
-          placeholder={kind === 'postbacks' ? 'Subid, query or message' : 'Subid, URL or target'}
+          placeholder={
+            kind === 'postbacks'
+              ? 'Subid, query or message'
+              : kind === 'ssl'
+                ? 'Domain or message'
+                : 'Subid, URL or target'
+          }
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -107,7 +130,13 @@ export function LogsPage() {
           onChange={(e) => setResult(e.target.value)}
         >
           <option value="">All results</option>
-          {kind === 'postbacks' ? (
+          {kind === 'ssl' ? (
+            Object.entries(SSL_EVENTS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))
+          ) : kind === 'postbacks' ? (
             PB_RESULTS.map((r) => (
               <option key={r} value={r}>
                 {r.replace(/_/g, ' ')}
@@ -130,6 +159,37 @@ export function LogsPage() {
         <Spinner />
       ) : !logs.data?.items.length ? (
         <div className="empty-state">Nothing logged yet.</div>
+      ) : kind === 'ssl' ? (
+        <table className="table grid log-table">
+          <thead>
+            <tr>
+              <th style={{ width: 170 }}>Time</th>
+              <th style={{ width: 220 }}>Domain</th>
+              <th style={{ width: 180 }}>Event</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(logs.data.items as SslRow[]).map((r) => (
+              <tr key={r.id}>
+                <td>{formatDateTime(r.at)}</td>
+                <td>{r.domain}</td>
+                <td
+                  className={
+                    r.event === 'ok' || r.event === 'cert_renewed'
+                      ? 'text-ok'
+                      : r.event === 'error' || r.event === 'suspended'
+                        ? 'text-danger'
+                        : ''
+                  }
+                >
+                  {SSL_EVENTS[r.event] ?? r.event}
+                </td>
+                <td className="small break">{r.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       ) : kind === 'postbacks' ? (
         <table className="table grid log-table">
           <thead>

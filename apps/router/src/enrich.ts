@@ -70,7 +70,7 @@ export function enrich(
       }),
     };
   }
-  const g = geo?.lookup(input.ip) ?? { country: '', region: '', city: '', isp: '', asn: null };
+  const g = geo?.lookup(input.ip) ?? null;
   const ua = parseUa(input.userAgent, {
     platformVersion: header(headers, 'sec-ch-ua-platform-version'),
     model: header(headers, 'sec-ch-ua-model'),
@@ -80,14 +80,14 @@ export function enrich(
   if (!botReason && cfg.settings.botIpList && cfg.botRanges.size && cfg.botRanges.has(ipToBigInt(input.ip)))
     botReason = 'ip_list';
   return {
-    country: g.country,
-    region: g.region,
-    city: g.city,
-    isp: g.isp,
-    asn: g.asn,
-    operator: '',
-    connectionType: '',
-    isProxy: proxyFromHeaders(headers),
+    country: g?.country ?? '',
+    region: g?.region ?? '',
+    city: g?.city ?? '',
+    isp: g?.isp ?? '',
+    asn: g?.asn ?? null,
+    operator: g?.operator ?? '',
+    connectionType: g?.connectionType ?? '',
+    isProxy: g?.proxy === true || proxyFromHeaders(headers),
     deviceType: ua.deviceType,
     deviceBrand: ua.deviceBrand,
     deviceModel: ua.deviceModel,

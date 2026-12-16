@@ -6,7 +6,7 @@ import Fastify, {
   type FastifyReply,
   type FastifyRequest,
 } from 'fastify';
-import type { Logger } from '@aft/config';
+import { domainCheckAnswer, type Logger } from '@aft/config';
 import {
   MemoryStore,
   renderMacros,
@@ -340,6 +340,27 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
     const p = decodeURIComponent(url.pathname);
     const purpose = String(req.headers['sec-purpose'] ?? req.headers['purpose'] ?? '');
     if (e!.config.settings.ignorePrefetch && /prefetch/i.test(purpose)) return reply.status(204).send();
+
+    // Domain check (docs/build/07 §2): proves the domain reaches this server, also behind Cloudflare.
+    const chk = /^\/\.well-known\/aft-check\/([A-Za-z0-9_-]{8,64})$/.exec(p);
+    if (chk) {
+      return reply
+        .type('text/plain')
+        .header('cache-control', 'no-store')
+        .send(domainCheckAnswer(e!.secret, chk[1]!));
+    }
+    // Caddy on-demand TLS ask endpoint: answered only to the local Caddy, never through it.
+    if (p === '/_caddy/ask') {
+      const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+      if (!local || req.headers['x-forwarded-for']) return notFound(reply);
+      const name = String((req.query as Record<string, unknown>).domain ?? '').toLowerCase();
+      const ok = /^[a-z0-9.-]{1,253}$/.test(name) && (await e!.config.canIssueCert(name));
+      return reply
+        .status(ok ? 200 : 403)
+        .type('text/plain')
+        .send(ok ? 'ok' : 'unknown domain');
+    }
+
     if (d?.https_only && req.protocol === 'http' && hostOf(req) !== 'localhost') {
       return reply.status(301).header('location', `https://${req.host}${req.url}`).send('');
     }

@@ -2111,3 +2111,89 @@ th.sortable button {
 .trend-table td:first-child {
   white-space: nowrap;
 }
+
+/* Domains (Phase 6) */
+.status-pill.dom-ok {
+  background: rgba(76, 193, 90, 0.18);
+  color: var(--success);
+}
+.status-pill.dom-error,
+.status-pill.dom-suspended {
+  background: rgba(229, 72, 77, 0.18);
+  color: var(--danger);
+}
+.status-pill.dom-requesting_cert {
+  background: rgba(59, 156, 255, 0.16);
+  color: var(--link);
+}
+.status-pill svg {
+  vertical-align: -1px;
+}
+.flag-row .badge {
+  font-size: 10px;
+}
+.server-ip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.server-ip code {
+  font-size: 12px;
+}
+.domains-table td {
+  vertical-align: top;
+}
+.domains-table .break {
+  max-width: 320px;
+  white-space: normal;
+}
+.domain-state {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border-radius: var(--radius);
+}
+.kv {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+}
+.kv dt {
+  color: var(--text-muted);
+}
+.kv dd {
+  margin: 0;
+  word-break: break-all;
+}
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dns-help {
+  font-size: 13px;
+}
+.dns-help.compact {
+  margin-top: 10px;
+}
+.ssl-log {
+  margin-top: 10px;
+}
+.ssl-log summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.geo-fields .chip {
+  margin: 0 4px 2px 0;
+}
+.geo-file {
+  display: block;
+  font-size: 11px;
+  color: var(--text-dim);
+  word-break: break-all;
+}

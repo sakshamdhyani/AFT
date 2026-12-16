@@ -11,3 +11,5 @@ export * from './currency.js';
 export * from './s2s.js';
 export * from './reports.js';
 export * from './exports.js';
+export * from './domains.js';
+export * from './geo-update.js';

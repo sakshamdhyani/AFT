@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { seedGeoDbs } from './geo-update.js';
 import { CONVERSION_TYPES, GEO_PROFILE_PRESETS, defaultSettings } from './seed-data.js';
 
 /** Idempotent: inserts missing rows only, never overwrites what a user changed. */
@@ -35,6 +36,8 @@ export async function seed(pool: pg.Pool, log: (msg: string) => void = () => {})
       );
     }
 
+    await seedGeoDbs(client);
+
     for (const [key, value] of Object.entries(defaultSettings())) {
       await client.query(`insert into settings (key, value) values ($1, $2) on conflict (key) do nothing`, [
         key,
@@ -44,7 +47,7 @@ export async function seed(pool: pg.Pool, log: (msg: string) => void = () => {})
 
     await client.query('commit');
     log(
-      `seeded ${CONVERSION_TYPES.length} conversion types, ${GEO_PROFILE_PRESETS.length} geo profiles, settings`,
+      `seeded ${CONVERSION_TYPES.length} conversion types, ${GEO_PROFILE_PRESETS.length} geo profiles, geo DBs, settings`,
     );
   } catch (e) {
     await client.query('rollback');

@@ -555,6 +555,12 @@ function GeneralTab({
   onToken: () => void;
 }) {
   const [aliasState, setAliasState] = useState<string | null>(null);
+  const domains = useQuery({
+    queryKey: ['domains', 'options'],
+    queryFn: () =>
+      api<{ items: { id: string; name: string; status: string }[] }>('/domains/options').then((r) => r.items),
+    staleTime: 30_000,
+  });
   useEffect(() => {
     if (!form.alias) return setAliasState(null);
     const t = setTimeout(async () => {
@@ -569,9 +575,15 @@ function GeneralTab({
   return (
     <>
       <div className="form-grid">
-        <Field label="Domain" hint="Empty uses the tracker's own address. Custom domains arrive in Phase 6.">
+        <Field label="Domain" hint="Empty uses the tracker's own address. Add domains on the Domains page.">
           <Select value={form.domain_id ?? ''} onChange={(e) => set('domain_id', e.target.value || null)}>
             <option value="">Server address (default)</option>
+            {domains.data?.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+                {d.status === 'ok' ? '' : ` (${d.status.replace('_', ' ')})`}
+              </option>
+            ))}
           </Select>
         </Field>
         <Field

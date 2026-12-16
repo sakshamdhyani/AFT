@@ -18,6 +18,7 @@
   "dependencies": {
     "@aft/config": "*",
     "@aft/engine": "*",
+    "@aft/geo": "*",
     "@aft/shared": "*",
     "exceljs": "^4.4.0",
     "ioredis": "^6.2.0",

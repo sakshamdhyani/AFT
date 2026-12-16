@@ -1,7 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { createLogger, env, resolveDataDir } from '@aft/config';
+import { appSecret, createLogger, env, resolveDataDir } from '@aft/config';
 import { createPool, createRedis, pingDb, pingRedis } from '@aft/db';
 import { MemoryStore, type ClickStore } from '@aft/engine';
 import { GeoDb } from '@aft/geo';
@@ -17,17 +15,6 @@ const pool = createPool(config.DATABASE_URL, 8);
 const redis = createRedis(config.REDIS_URL);
 redis.on('error', () => undefined);
 
-/** LP tokens are signed with APP_SECRET; in development a random secret is kept in DATA_DIR. */
-function secret(): string {
-  if (config.APP_SECRET) return config.APP_SECRET;
-  const file = path.join(dataDir, '.dev-secret');
-  if (!existsSync(file)) {
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
-  }
-  return readFileSync(file, 'utf8').trim();
-}
-
 // Uniqueness, bindings, limits and caps live in Redis when it is reachable; otherwise in this
 // process's memory (fine for one router process; install Redis before scaling out).
 let store: ClickStore;
@@ -42,11 +29,18 @@ if (await pingRedis(redis)) {
 const routerConfig = new RouterConfig(pool);
 await routerConfig.start();
 const sink = new SpillWriter(path.join(dataDir, 'spill'));
+// Geo readers follow the geo_dbs table: a new file from the worker or an upload is opened on
+// the next config reload and the old one closed 30 s later (docs/build/07 §5.3).
 const geo = new GeoDb(dataDir);
+const syncGeo = () => {
+  const changed = geo.sync(routerConfig.geoDbs, routerConfig.geoSources);
+  if (changed.length) logger.info({ changed, installed: geo.installed }, 'geo databases loaded');
+  for (const [code, error] of geo.errors) logger.warn({ code, error }, 'geo database could not be opened');
+};
+syncGeo();
+routerConfig.onReload.push(syncGeo);
 if (!geo.loaded.city)
-  logger.warn(
-    'No geo database in DATA_DIR/geo: country, region and city stay empty until one is added (Phase 6)',
-  );
+  logger.warn('No geo database installed: country, region and city stay empty (Settings → Geo DBs)');
 
 // Offer cap counts are kept by the worker in offer_caps; copy recent days into the click store.
 async function syncCaps() {
@@ -65,7 +59,7 @@ const capTimer = setInterval(() => void syncCaps(), 5000);
 const app = await buildRouter({
   logger,
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
-  engine: { config: routerConfig, store, sink, dataDir, secret: secret(), geo },
+  engine: { config: routerConfig, store, sink, dataDir, secret: appSecret(dataDir, config.APP_SECRET), geo },
 });
 
 const shutdown = async () => {

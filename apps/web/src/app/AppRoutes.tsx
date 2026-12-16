@@ -24,6 +24,9 @@ import { ReportBuilderPage } from '../features/reports/ReportBuilderPage';
 import { ClicksLogPage, ConversionsLogPage } from '../features/reports/LogPages';
 import { ExportsPage } from '../features/reports/ExportsPage';
 import { BwListsPage } from '../features/reports/BwListsPage';
+import { DomainsPage } from '../features/domains/DomainsPage';
+import { GeoDbsPage } from '../features/settings/GeoDbsPage';
+import { GeoProfilesPage } from '../features/maintenance/GeoProfilesPage';
 import type { Section } from '../api/types';
 import { Layout } from './Layout';
 import { NAV, visibleNav } from './nav';
@@ -85,6 +88,21 @@ const BUILT: Record<string, React.ReactNode> = {
     <SectionGuard section="sources">
       <TrafficSourcesPage />
     </SectionGuard>
+  ),
+  '/domains': (
+    <SectionGuard section="domains">
+      <DomainsPage />
+    </SectionGuard>
+  ),
+  '/settings/geo_dbs': (
+    <AdminOnly>
+      <GeoDbsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/geo_profiles': (
+    <AdminOnly>
+      <GeoProfilesPage />
+    </AdminOnly>
   ),
   '/settings/conversion_types': (
     <AdminOnly>

@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { FieldSources, GeoDbEntry } from '@aft/geo';
 import {
   compileCampaign,
   RangeSet,
@@ -44,6 +45,12 @@ export class RouterConfig {
   botSignatures: string[] = [];
   botRanges = new RangeSet([]);
   watched = new Set<string>();
+  /** Installed geo files and the field → database choice (docs/build/07 §5.2–5.3). */
+  geoDbs: GeoDbEntry[] = [];
+  geoSources: FieldSources | null = null;
+  /** Called after global config is reloaded (geo readers swap files here). */
+  readonly onReload: (() => void)[] = [];
+  private askCache = new Map<string, { ok: boolean; at: number }>();
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly pool: pg.Pool) {}
@@ -70,11 +77,32 @@ export class RouterConfig {
     await this.loadGlobal();
     this.byAlias.clear();
     this.byId.clear();
+    this.askCache.clear();
     this.epoch = epoch;
+    for (const fn of this.onReload) fn();
+  }
+
+  /**
+   * Caddy's on-demand TLS asks before it requests a certificate (docs/build/07 §3): only known
+   * domains whose DNS already points here, and not while the failure limit holds them back.
+   */
+  async canIssueCert(name: string): Promise<boolean> {
+    const key = name.toLowerCase();
+    const hit = this.askCache.get(key);
+    if (hit && Date.now() - hit.at < 10_000) return hit.ok;
+    const r = await this.pool.query(
+      `select 1 from domains where name = $1 and deleted_at is null and dns_ok
+          and status <> 'suspended' and (ssl_blocked_until is null or ssl_blocked_until < now())`,
+      [key],
+    );
+    const ok = !!r.rowCount;
+    this.askCache.set(key, { ok, at: Date.now() });
+    if (this.askCache.size > 10_000) this.askCache.clear();
+    return ok;
   }
 
   private async loadGlobal(): Promise<void> {
-    const [settings, domains, sigs, ranges, rates] = await Promise.all([
+    const [settings, domains, sigs, ranges, rates, geo] = await Promise.all([
       this.pool.query<{ key: string; value: unknown }>('select key, value from settings'),
       this.pool.query<DomainCfg>(
         `select id::text, name::text, allow_indexing, https_only, index_campaign_id::text, intercept_404, cloudflare_proxy
@@ -85,6 +113,7 @@ export class RouterConfig {
       this.pool.query<{ currency: string; rate: string }>(
         'select trim(currency) as currency, rate_to_base::text as rate from exchange_rates',
       ),
+      this.pool.query<GeoDbEntry>('select code, file_path from geo_dbs where file_path is not null'),
     ]);
     const s = Object.fromEntries(settings.rows.map((x) => [x.key, x.value])) as Record<string, unknown>;
     const aliases: Record<string, string> = {};
@@ -112,6 +141,8 @@ export class RouterConfig {
       emptyUaIsBot: s['bots.empty_ua_is_bot'] === true,
       statsEnabled: s['system.stats_enabled'] !== false,
     };
+    this.geoDbs = geo.rows;
+    this.geoSources = (s['geo.field_sources'] as FieldSources | undefined) ?? null;
     this.domains = new Map(domains.rows.map((d) => [d.name.toLowerCase(), d]));
     this.botSignatures = sigs.rows.map((x) => x.substring);
     this.botRanges = new RangeSet(

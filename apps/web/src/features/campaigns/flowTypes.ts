@@ -17,6 +17,8 @@ export interface FilterDef {
   max?: number;
   /** Black and White list ids whose lines join this filter's values. */
   lists?: string[];
+  /** Geo profile ids whose countries join a Country filter. */
+  geo_profile_ids?: string[];
 }
 
 export interface Share {
@@ -216,7 +218,15 @@ export function filterSummary(f: FilterDef): string {
     case 'limit':
       return `Limit ${f.max} clicks per ${f.period}`;
     default:
-      return `${label} ${is} ${[vals, f.lists?.length ? `${f.lists.length} list(s)` : ''].filter(Boolean).join(' + ') || '(empty)'}`;
+      return `${label} ${is} ${
+        [
+          vals,
+          f.lists?.length ? `${f.lists.length} list(s)` : '',
+          f.geo_profile_ids?.length ? `${f.geo_profile_ids.length} geo profile(s)` : '',
+        ]
+          .filter(Boolean)
+          .join(' + ') || '(empty)'
+      }`;
   }
 }
 

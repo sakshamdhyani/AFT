@@ -1,7 +1,9 @@
 import path from 'node:path';
-import { createLogger, env, resolveDataDir } from '@aft/config';
+import { appSecret, createLogger, encryptionKey, env, resolveDataDir } from '@aft/config';
 import {
+  checkDueDomains,
   cleanupExports,
+  defaultDomainCheckDeps,
   createPool,
   createRedis,
   ensureClickPartitions,
@@ -13,14 +15,16 @@ import {
   pingDb,
   pingRedis,
   processExports,
+  resetStuckGeoDownloads,
   retention,
+  runGeoUpdates,
 } from '@aft/db';
 
 /**
  * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
  * and postback queue into PostgreSQL every second, sends S2S postbacks, retries postbacks
- * that arrived before their click, writes report exports, refreshes currency rates, keeps partitions ahead and
- * trims old data.
+ * that arrived before their click, writes report exports, refreshes currency rates, checks domains (DNS and
+ * certificates), keeps geo databases up to date, keeps partitions ahead and trims old data.
  */
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
@@ -29,6 +33,16 @@ const redis = createRedis(config.REDIS_URL);
 redis.on('error', () => undefined);
 const dataDir = resolveDataDir(config.DATA_DIR);
 const spillDir = path.join(dataDir, 'spill');
+const publicIps = (config.PUBLIC_IP ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const domainDeps = defaultDomainCheckDeps({
+  publicIps,
+  secret: appSecret(dataDir, config.APP_SECRET),
+  tlsAddr: config.TLS_PROBE_ADDR,
+});
+const geoKey = encryptionKey(dataDir, config.ENCRYPTION_KEY);
 
 let ingesting = false;
 async function ingestTick() {
@@ -74,6 +88,35 @@ async function exportTick() {
   }
 }
 
+let checkingDomains = false;
+async function domainTick() {
+  if (checkingDomains) return;
+  checkingDomains = true;
+  try {
+    const r = await checkDueDomains(pool, domainDeps);
+    if (r.checked) logger.info(r, 'domains checked');
+  } catch (err) {
+    logger.error({ err }, 'domain check failed');
+  } finally {
+    checkingDomains = false;
+  }
+}
+
+let geoBusy = false;
+async function geoTick(requestedOnly: boolean) {
+  if (geoBusy) return;
+  geoBusy = true;
+  try {
+    const r = await runGeoUpdates(pool, { dataDir, key: geoKey, requestedOnly });
+    if (r.updated.length) logger.info({ updated: r.updated }, 'geo databases updated');
+    for (const f of r.failed) logger.warn(f, 'geo database update failed');
+  } catch (err) {
+    logger.error({ err }, 'geo update loop failed');
+  } finally {
+    geoBusy = false;
+  }
+}
+
 async function rates() {
   try {
     const n = await refreshRates(pool);
@@ -85,6 +128,7 @@ async function rates() {
 
 async function hourly() {
   await rates();
+  void geoTick(false);
   try {
     const created = [...(await ensureClickPartitions(pool)), ...(await ensureConversionPartitions(pool))];
     const r = await retention(pool);
@@ -101,19 +145,24 @@ async function heartbeat() {
   logger.debug({ db, redis: r }, 'heartbeat');
 }
 
+if (!publicIps.length)
+  logger.warn('PUBLIC_IP is not set: domains are checked by asking the router through the domain instead');
+await resetStuckGeoDownloads(pool).catch((err) => logger.error({ err }, 'geo reset failed'));
 await hourly();
 await heartbeat();
 const timers = [
   setInterval(() => void ingestTick(), 1000),
   setInterval(() => void s2sTick(), 2000),
   setInterval(() => void exportTick(), 3000),
+  setInterval(() => void domainTick(), 15_000),
+  setInterval(() => void geoTick(true), 5000),
   setInterval(() => void hourly(), 3_600_000),
   setInterval(() => void heartbeat(), 30_000),
 ];
 
 const shutdown = async () => {
   timers.forEach(clearInterval);
-  while (ingesting || sending || exporting) await new Promise((r) => setTimeout(r, 50));
+  while (ingesting || sending || exporting || checkingDomains) await new Promise((r) => setTimeout(r, 50));
   await pool.end();
   redis.disconnect();
   process.exit(0);

@@ -13,6 +13,7 @@ import {
   seed,
   type RouterEvent,
 } from '@aft/db';
+import { domainCheckAnswer } from '@aft/config';
 import { MemoryStore } from '@aft/engine';
 import { buildRouter } from './app.js';
 import { RouterConfig } from './config.js';
@@ -257,5 +258,45 @@ describe.skipIf(!url)('click router (integration)', () => {
     const total = (await pool.query(`select count(*)::int as n from clicks`)).rows[0].n;
     expect(total).toBeGreaterThan(3);
     expect(await ensureClickPartitions(pool)).toEqual([]);
+  });
+
+  it('answers the domain check and Caddy ask endpoints (Phase 6)', async () => {
+    const chk = await click('/.well-known/aft-check/abcdefgh1234');
+    expect(chk.statusCode).toBe(200);
+    expect(chk.body).toBe(domainCheckAnswer('s3cret', 'abcdefgh1234'));
+
+    await pool.query(
+      `insert into domains (name, dns_ok) values ('ready.example.com', true), ('waiting.example.com', false)`,
+    );
+    await pool.query(
+      `insert into domains (name, dns_ok, ssl_blocked_until) values ('blocked.example.com', true, now() + interval '1 hour')`,
+    );
+    const ask = (d: string, headers: Record<string, string> = {}) =>
+      app.inject({
+        method: 'GET',
+        url: `/_caddy/ask?domain=${d}`,
+        headers: { host: '127.0.0.1:4100', ...headers },
+      });
+    expect((await ask('ready.example.com')).statusCode).toBe(200);
+    expect((await ask('READY.example.com')).statusCode).toBe(200);
+    expect((await ask('waiting.example.com')).statusCode).toBe(403);
+    expect((await ask('blocked.example.com')).statusCode).toBe(403);
+    expect((await ask('random.example.org')).statusCode).toBe(403);
+    // Through Caddy (a forwarded request) the endpoint does not exist.
+    expect((await ask('ready.example.com', { 'x-forwarded-for': '198.51.100.7' })).statusCode).toBe(404);
+  });
+
+  it('reloads geo settings without dropping the campaign cache on status writes', async () => {
+    await cfg.refresh();
+    const before = cfg.epoch;
+    await pool.query(
+      `update domains set status = 'ok', next_check_at = now() + interval '6 hours', error = null`,
+    );
+    await cfg.refresh();
+    expect(cfg.epoch).toBe(before);
+    await pool.query(`update domains set https_only = https_only where name = 'ready.example.com'`);
+    await cfg.refresh();
+    expect(cfg.epoch).toBeGreaterThan(before);
+    expect(cfg.geoSources).toMatchObject({ country: 'dbip_city_lite' });
   });
 });

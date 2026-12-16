@@ -11,11 +11,15 @@
     }
   },
   "dependencies": {
+    "ip2location-nodejs": "^9.8.0",
+    "ip2proxy-nodejs": "^4.5.0",
     "isbot": "^5.2.5",
     "mmdb-lib": "^3.0.5",
-    "ua-parser-js": "^1.0.42"
+    "ua-parser-js": "^1.0.42",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
-    "@types/ua-parser-js": "^0.7.39"
+    "@types/ua-parser-js": "^0.7.39",
+    "@types/yauzl": "^3.4.0"
   }
 }

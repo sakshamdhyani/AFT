@@ -5,7 +5,8 @@
     { "path": "../../packages/config" },
     { "path": "../../packages/db" },
     { "path": "../../packages/shared" },
-    { "path": "../../packages/engine" }
+    { "path": "../../packages/engine" },
+    { "path": "../../packages/geo" }
   ],
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]

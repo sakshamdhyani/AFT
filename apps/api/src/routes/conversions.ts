@@ -519,7 +519,7 @@ export const conversionRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (ap
       preValidation: requireAdmin,
       schema: {
         tags: ['maintenance'],
-        params: z.object({ kind: z.enum(['postbacks', 's2s']) }),
+        params: z.object({ kind: z.enum(['postbacks', 's2s', 'ssl']) }),
         querystring: logQuery,
       },
     },
@@ -530,16 +530,18 @@ export const conversionRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (ap
       if (search) {
         params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
         where.push(
-          req.params.kind === 'postbacks'
-            ? `(subid ilike $${params.length} or query ilike $${params.length} or message ilike $${params.length})`
-            : `(subid ilike $${params.length} or url ilike $${params.length} or target ilike $${params.length})`,
+          req.params.kind === 'ssl'
+            ? `(domain ilike $${params.length} or message ilike $${params.length})`
+            : req.params.kind === 'postbacks'
+              ? `(subid ilike $${params.length} or query ilike $${params.length} or message ilike $${params.length})`
+              : `(subid ilike $${params.length} or url ilike $${params.length} or target ilike $${params.length})`,
         );
       }
       if (result) {
         params.push(result);
         where.push(
-          req.params.kind === 'postbacks'
-            ? `result = $${params.length}`
+          req.params.kind === 'postbacks' || req.params.kind === 'ssl'
+            ? `${req.params.kind === 'ssl' ? 'event' : 'result'} = $${params.length}`
             : result === 'ok'
               ? 'http_status between 200 and 399'
               : `(http_status is null or http_status >= 400)`,
@@ -547,11 +549,18 @@ export const conversionRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (ap
         if (req.params.kind === 's2s') params.pop();
       }
       const w = where.length ? `where ${where.join(' and ')}` : '';
-      const table = req.params.kind === 'postbacks' ? 'postback_log' : 's2s_postback_log';
-      const cols =
+      const table =
         req.params.kind === 'postbacks'
-          ? `id::text, received_at as at, host(ip) as ip, method, query, body, result, message, subid, conversion_id::text, source`
-          : `id::text, created_at as at, conversion_id::text, subid, target, url, method, attempt, http_status, response, duration_ms, error`;
+          ? 'postback_log'
+          : req.params.kind === 'ssl'
+            ? 'ssl_log'
+            : 's2s_postback_log';
+      const cols =
+        req.params.kind === 'ssl'
+          ? `id::text, created_at as at, domain_id::text, domain, event, message`
+          : req.params.kind === 'postbacks'
+            ? `id::text, received_at as at, host(ip) as ip, method, query, body, result, message, subid, conversion_id::text, source`
+            : `id::text, created_at as at, conversion_id::text, subid, target, url, method, attempt, http_status, response, duration_ms, error`;
       const [items, total] = await Promise.all([
         deps.pool.query(
           `select ${cols} from ${table} ${w} order by id desc limit ${per_page} offset ${(page - 1) * per_page}`,

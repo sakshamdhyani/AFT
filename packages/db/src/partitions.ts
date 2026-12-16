@@ -108,6 +108,7 @@ export async function retention(
   ]);
   await pool.query(`delete from postback_log where received_at < now() - interval '30 days'`);
   await pool.query(`delete from s2s_postback_log where created_at < now() - interval '30 days'`);
+  await pool.query(`delete from ssl_log where created_at < now() - interval '30 days'`);
   await pool.query(
     `delete from s2s_jobs where status <> 'pending' and updated_at < now() - interval '30 days'`,
   );

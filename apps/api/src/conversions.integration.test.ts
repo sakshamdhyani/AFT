@@ -134,7 +134,7 @@ describe.skipIf(!url)('conversion settings API (integration)', () => {
 
   it('shows the postback URL, edits aliases and rotates the key', async () => {
     const info = (await call(admin, 'GET', '/settings/postback')).json();
-    expect(info.url).toMatch(/^https:\/\/trk\.example\.com\/[A-Za-z0-9]{8}\/postback\?subid=/);
+    expect(info.url).toMatch(/^https:\/\/trk\.example\.com\/[A-Za-z0-9_-]{8}\/postback\?subid=/);
     expect(info.training_params).toContain('ftd_status');
     const bad = await call(admin, 'PATCH', '/settings/postback', {
       aliases: { subid: ['cid'], status: ['cid'] },
@@ -146,7 +146,7 @@ describe.skipIf(!url)('conversion settings API (integration)', () => {
     expect(ok.json().aliases).toEqual({ subid: ['cid', 'aff_sub'], payout: ['sum'] });
     const rotated = (await call(admin, 'POST', '/settings/postback/rotate-key')).json();
     expect(rotated.key).not.toBe(info.key);
-    expect(rotated.key).toMatch(/^[A-Za-z0-9]{8}$/);
+    expect(rotated.key).toMatch(/^[A-Za-z0-9_-]{8}$/);
   });
 
   it('validates and saves custom metrics', async () => {

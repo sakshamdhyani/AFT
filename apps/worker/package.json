@@ -11,6 +11,7 @@
     "@aft/config": "*",
     "@aft/db": "*",
     "@aft/engine": "*",
+    "@aft/geo": "*",
     "@aft/shared": "*",
     "pg": "^8.23.1"
   }

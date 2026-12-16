@@ -8,7 +8,10 @@ export const envSchema = z.object({
   REDIS_URL: z.string().url().default('redis://127.0.0.1:6379/0'),
   APP_SECRET: z.string().min(32).optional(),
   ENCRYPTION_KEY: z.string().min(32).optional(),
+  /** This server's public address(es), comma-separated (IPv4, IPv6). Domains must point here. */
   PUBLIC_IP: z.string().optional(),
+  /** Where Caddy terminates TLS; the domain check handshakes here to trigger and read certificates. */
+  TLS_PROBE_ADDR: z.string().default('127.0.0.1:443'),
   ADMIN_PATH: z.string().startsWith('/').default('/admin'),
   DATA_DIR: z.string().default('./data'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

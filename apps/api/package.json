@@ -11,6 +11,7 @@
     "@aft/config": "*",
     "@aft/db": "*",
     "@aft/engine": "*",
+    "@aft/geo": "*",
     "@aft/shared": "*",
     "@fastify/cookie": "^11.1.5",
     "@fastify/multipart": "^9.4.0",

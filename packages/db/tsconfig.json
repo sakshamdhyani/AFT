@@ -1,7 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo" },
-  "references": [{ "path": "../config" }, { "path": "../shared" }, { "path": "../engine" }],
+  "references": [
+    { "path": "../config" },
+    { "path": "../shared" },
+    { "path": "../engine" },
+    { "path": "../geo" }
+  ],
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]
 }

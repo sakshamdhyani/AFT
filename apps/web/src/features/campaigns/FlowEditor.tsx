@@ -6,6 +6,7 @@ import { errorText, fieldErrors } from '../../api/entities';
 import { CountrySelect } from '../../components/CountrySelect';
 import { MultiSelect } from '../../components/MultiSelect';
 import { useBwLists } from '../reports/BwListsPage';
+import { useGeoProfiles } from '../maintenance/GeoProfilesPage';
 import { Checkbox, Segmented, Tabs, Textarea, Toggle } from '../../components/controls';
 import { Button, Field, Input, Select } from '../../components/ui';
 import { timeZones } from '../../lib/timezones';
@@ -559,6 +560,26 @@ function ListPicker({ f, onChange }: { f: FilterDef; onChange: (f: FilterDef) =>
   );
 }
 
+/** Adds geo profiles (named country sets) to a Country filter. */
+function ProfilePicker({ f, onChange }: { f: FilterDef; onChange: (f: FilterDef) => void }) {
+  const profiles = useGeoProfiles();
+  const options = (profiles.data ?? []).map((p) => ({ id: p.id, name: `${p.name} (${p.countries.length})` }));
+  if (!options.length && !f.geo_profile_ids?.length) return null;
+  return (
+    <div className="inline-form">
+      <span className="muted small">Plus geo profiles</span>
+      <MultiSelect
+        ariaLabel="Geo profiles"
+        allLabel="No profile"
+        value={f.geo_profile_ids ?? []}
+        onChange={(v) => onChange({ ...f, geo_profile_ids: v.length ? v : undefined })}
+        options={options}
+        width={260}
+      />
+    </div>
+  );
+}
+
 function FilterRow({
   f,
   onChange,
@@ -608,6 +629,7 @@ function FilterRow({
       {t?.kind === 'country' && (
         <CountrySelect value={f.values ?? []} onChange={(v) => onChange({ ...f, values: v })} />
       )}
+      {t?.kind === 'country' && <ProfilePicker f={f} onChange={onChange} />}
       {t?.kind === 'choice' && (
         <div className="choice-chips">
           {t.choices!.map((c) => {
