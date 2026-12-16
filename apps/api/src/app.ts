@@ -30,6 +30,7 @@ import { reportRoutes } from './routes/reports.js';
 import { bwListRoutes } from './routes/bw-lists.js';
 import { adminHostGuard, domainRoutes } from './routes/domains.js';
 import { geoRoutes } from './routes/geo.js';
+import { searchRoutes } from './routes/search.js';
 import { settingsRoutes } from './routes/settings.js';
 import {
   deleteStatsRoutes,
@@ -163,6 +164,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(simulateRoutes, { deps });
         await api.register(deleteStatsRoutes, { deps });
         await api.register(updateRoutes, { deps, version: opts.version ?? '0.1.0' });
+        await api.register(searchRoutes, { deps });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

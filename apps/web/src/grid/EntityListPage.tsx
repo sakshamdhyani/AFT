@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
 import { api } from '../api/client';
 import {
   errorText,
@@ -98,7 +99,15 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
   );
   const { state, set, reset, ready } = useGridState(cfg.page, defaults);
   const [search, setSearch] = useState(state.search);
-  const [editing, setEditingState] = useState<string | 'new' | null>(null);
+  // Global search opens an item with navigate(page, { state: { edit: id } }).
+  const location = useLocation();
+  const [editing, setEditingState] = useState<string | 'new' | null>(
+    () => (location.state as { edit?: string } | null)?.edit ?? null,
+  );
+  useEffect(() => {
+    const id = (location.state as { edit?: string } | null)?.edit;
+    if (id) setEditingState(id);
+  }, [location.state]);
   const setEditing = (v: string | 'new' | null) => {
     if (v !== null && cfg.open) cfg.open(v === 'new' ? null : v);
     else setEditingState(v);

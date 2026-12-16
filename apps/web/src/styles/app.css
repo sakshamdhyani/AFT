@@ -2429,3 +2429,62 @@ tr.clickable {
   border-radius: var(--radius);
   background: var(--panel);
 }
+.topbar-search {
+  position: relative;
+}
+.search-pop {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  right: 0;
+  min-width: 360px;
+  max-height: 70vh;
+  overflow: auto;
+  z-index: 60;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  padding: 4px 0;
+}
+.search-group {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.search-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.search-item.active {
+  background: var(--border-strong);
+}
+.search-extra {
+  margin-left: auto;
+  padding-left: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  font: 12px/1.4 var(--font);
+  text-align: center;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: var(--panel);
+}

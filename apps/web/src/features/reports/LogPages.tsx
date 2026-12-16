@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Columns3, Download, Filter, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
 import { api } from '../../api/client';
 import { errorText, useOptions } from '../../api/entities';
 import { useCurrentUser } from '../../app/AppRoutes';
@@ -211,8 +212,14 @@ function LogPage({
   const [campaign, setCampaign] = useState<string | null>(null);
   const [campSearch, setCampSearch] = useState('');
   const campaigns = useOptions('campaigns', campSearch);
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
+  // Global search opens a click with navigate('/reports/clicks', { state: { search } }).
+  const incoming = (useLocation().state as { search?: string } | null)?.search ?? '';
+  const [search, setSearch] = useState(incoming);
+  const [q, setQ] = useState(incoming);
+  const [rangeOverride, setRangeOverride] = useState<RangeState | null>(
+    incoming ? { preset: 'all_time' } : null,
+  );
+  const range = rangeOverride ?? view.value.range;
   const [status, setStatus] = useState('');
   const [filters, setFilters] = useState<DimFilter[]>([]);
   const [showFilters, setShowFilters] = useState(false);
@@ -224,7 +231,7 @@ function LogPage({
     return () => clearTimeout(t);
   }, [search]);
 
-  const r = resolveRange(view.value.range, tz) ?? {
+  const r = resolveRange(range, tz) ?? {
     from: '2000-01-01',
     to: resolveRange({ preset: 'today' }, tz)!.to,
   };
@@ -290,7 +297,14 @@ function LogPage({
         <Button onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
           <Filter size={15} /> Filters {active.length ? <span className="badge">{active.length}</span> : null}
         </Button>
-        <DateRangePicker value={view.value.range} onChange={(v) => view.set({ range: v })} tz={tz} />
+        <DateRangePicker
+          value={range}
+          onChange={(v) => {
+            setRangeOverride(null);
+            view.set({ range: v });
+          }}
+          tz={tz}
+        />
         <button className="icon-btn" aria-label="Refresh" onClick={() => void data.refetch()}>
           <RefreshCw size={16} className={data.isFetching ? 'spin' : ''} />
         </button>

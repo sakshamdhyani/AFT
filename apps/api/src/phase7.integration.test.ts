@@ -393,4 +393,18 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
     st = (await call(admin, 'GET', '/maintenance/update')).json();
     expect(st.status).toMatchObject({ state: 'rolled_back', to: '9.0.0' });
   });
+
+  it('searches entities the user may see, and clicks by subid (Phase 7.9)', async () => {
+    await deps.pool.query(`insert into offers (name, url) values ('Keto Search Offer', 'https://x.test')`);
+    await deps.pool.query(`insert into campaigns (name, alias) values ('Ketogenic camp', 'ketocamp')`);
+    const res = await call(admin, 'GET', '/search?q=keto');
+    const kinds = Object.fromEntries(
+      res
+        .json()
+        .groups.map((g: { kind: string; items: { name: string }[] }) => [g.kind, g.items.map((x) => x.name)]),
+    );
+    expect(kinds.offers).toEqual(['Keto Search Offer']);
+    expect(kinds.campaigns).toEqual(['Ketogenic camp']);
+    expect((await call(admin, 'GET', '/search?q=')).statusCode).toBe(422);
+  });
 });
