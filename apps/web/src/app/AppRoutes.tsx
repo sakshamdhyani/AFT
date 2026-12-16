@@ -18,6 +18,12 @@ import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
 import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
 import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
 import { CampaignEditorPage } from '../features/campaigns/CampaignEditor';
+import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { TrendsPage } from '../features/reports/TrendsPage';
+import { ReportBuilderPage } from '../features/reports/ReportBuilderPage';
+import { ClicksLogPage, ConversionsLogPage } from '../features/reports/LogPages';
+import { ExportsPage } from '../features/reports/ExportsPage';
+import { BwListsPage } from '../features/reports/BwListsPage';
 import type { Section } from '../api/types';
 import { Layout } from './Layout';
 import { NAV, visibleNav } from './nav';
@@ -42,7 +48,17 @@ const campaignEditor = (
   </SectionGuard>
 );
 
+const reports = (el: React.ReactNode) => <SectionGuard section="reports">{el}</SectionGuard>;
+
 const BUILT: Record<string, React.ReactNode> = {
+  '/dashboard': <DashboardPage />,
+  '/trends': reports(<TrendsPage />),
+  '/reports/new': reports(<ReportBuilderPage />),
+  '/reports/saved/:id': reports(<ReportBuilderPage />),
+  '/reports/clicks': reports(<ClicksLogPage />),
+  '/reports/conversions': reports(<ConversionsLogPage />),
+  '/reports/exports': reports(<ExportsPage />),
+  '/reports/bw_lists': reports(<BwListsPage />),
   '/campaigns': (
     <SectionGuard section="campaigns">
       <CampaignsPage />

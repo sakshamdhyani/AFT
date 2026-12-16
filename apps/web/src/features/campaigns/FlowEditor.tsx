@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { errorText, fieldErrors } from '../../api/entities';
 import { CountrySelect } from '../../components/CountrySelect';
+import { MultiSelect } from '../../components/MultiSelect';
+import { useBwLists } from '../reports/BwListsPage';
 import { Checkbox, Segmented, Tabs, Textarea, Toggle } from '../../components/controls';
 import { Button, Field, Input, Select } from '../../components/ui';
 import { timeZones } from '../../lib/timezones';
@@ -534,6 +536,29 @@ function FiltersTab({ form, set, error }: { form: Form; set: SetFn; error?: stri
   );
 }
 
+/** Adds Black and White lists to a filter: IP lists for the IP filter, value lists elsewhere. */
+function ListPicker({ f, onChange }: { f: FilterDef; onChange: (f: FilterDef) => void }) {
+  const lists = useBwLists();
+  const kind = f.type === 'ip' ? 'ip' : 'value';
+  const options = (lists.data ?? [])
+    .filter((l) => l.kind === kind)
+    .map((l) => ({ id: l.id, name: `${l.name} (${l.items})` }));
+  if (!options.length && !f.lists?.length) return null;
+  return (
+    <div className="inline-form">
+      <span className="muted small">Plus lists</span>
+      <MultiSelect
+        ariaLabel="Black and White lists"
+        allLabel="No list"
+        value={f.lists ?? []}
+        onChange={(v) => onChange({ ...f, lists: v.length ? v : undefined })}
+        options={options}
+        width={260}
+      />
+    </div>
+  );
+}
+
 function FilterRow({
   f,
   onChange,
@@ -579,6 +604,7 @@ function FilterRow({
           onChange={(e) => onChange({ ...f, values: e.target.value.split('\n') })}
         />
       )}
+      {t?.kind === 'list' && f.type !== 'device_model' && <ListPicker f={f} onChange={onChange} />}
       {t?.kind === 'country' && (
         <CountrySelect value={f.values ?? []} onChange={(v) => onChange({ ...f, values: v })} />
       )}
@@ -648,6 +674,7 @@ function FilterRow({
             value={lines}
             onChange={(e) => onChange({ ...f, values: e.target.value.split('\n') })}
           />
+          <ListPicker f={f} onChange={onChange} />
         </>
       )}
       {t?.kind === 'parameter' && (

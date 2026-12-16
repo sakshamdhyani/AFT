@@ -1,9 +1,10 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { Bell, CircleHelp, CircleUserRound, LogOut, Menu as MenuIcon, Search, UserRound } from 'lucide-react';
+import { CircleHelp, CircleUserRound, LogOut, Menu as MenuIcon, Search, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useBranding, useLogout } from '../api/hooks';
 import type { Me } from '../api/types';
 import { useUi } from '../lib/ui-state';
+import { NotificationsBell } from './NotificationsBell';
 
 export function TopBar({ me }: { me: Me }) {
   const toggle = useUi((s) => s.toggleSidebar);
@@ -34,9 +35,7 @@ export function TopBar({ me }: { me: Me }) {
         <button className="icon-btn" aria-label="Help" title="Help">
           <CircleHelp size={22} strokeWidth={1.6} />
         </button>
-        <button className="icon-btn" aria-label="Notifications" title="Notifications">
-          <Bell size={22} strokeWidth={1.6} />
-        </button>
+        <NotificationsBell />
         <Menu.Root>
           <Menu.Trigger className="icon-btn" aria-label="Profile">
             <CircleUserRound size={22} strokeWidth={1.6} />

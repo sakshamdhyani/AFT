@@ -15,6 +15,8 @@ export interface FilterDef {
   schedule?: Record<string, [number, number][]>;
   period?: 'hour' | 'day' | 'total';
   max?: number;
+  /** Black and White list ids whose lines join this filter's values. */
+  lists?: string[];
 }
 
 export interface Share {
@@ -214,7 +216,7 @@ export function filterSummary(f: FilterDef): string {
     case 'limit':
       return `Limit ${f.max} clicks per ${f.period}`;
     default:
-      return `${label} ${is} ${vals || '(empty)'}`;
+      return `${label} ${is} ${[vals, f.lists?.length ? `${f.lists.length} list(s)` : ''].filter(Boolean).join(' + ') || '(empty)'}`;
   }
 }
 

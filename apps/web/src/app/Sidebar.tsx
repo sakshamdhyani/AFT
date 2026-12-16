@@ -3,16 +3,19 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import type { Me } from '../api/types';
 import { useUi } from '../lib/ui-state';
+import { useSavedReports } from '../features/reports/reportApi';
 import { visibleNav } from './nav';
 
 export function Sidebar({ me }: { me: Me }) {
   const collapsed = useUi((s) => s.sidebarCollapsed);
   const { pathname } = useLocation();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const nav = visibleNav(me);
+  const saved = useSavedReports(nav.some((n) => n.path === '/reports')).data ?? [];
 
   return (
     <nav className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-label="Main">
-      {visibleNav(me).map((item) => {
+      {nav.map((item) => {
         const Icon = item.icon;
         const active = pathname === item.path || pathname.startsWith(item.path + '/');
         if (!item.children) {
@@ -54,6 +57,19 @@ export function Sidebar({ me }: { me: Me }) {
                     {c.label}
                   </NavLink>
                 ))}
+                {item.path === '/reports' &&
+                  saved
+                    .filter((s) => s.in_sidebar)
+                    .map((s) => (
+                      <NavLink
+                        key={s.id}
+                        to={`/reports/saved/${s.id}`}
+                        className={({ isActive }) => `nav-subitem saved ${isActive ? 'active' : ''}`}
+                        title={s.name}
+                      >
+                        {s.name}
+                      </NavLink>
+                    ))}
               </div>
             )}
           </div>

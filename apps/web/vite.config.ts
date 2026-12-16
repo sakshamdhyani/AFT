@@ -5,6 +5,17 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: '/admin/',
   plugins: [react()],
+  build: {
+    // One admin bundle; the app is used on desktop over fast links.
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        // Charts are large and change rarely: keep them in their own cached chunk.
+        manualChunks: (id) =>
+          /node_modules[\\/](recharts|d3-|victory-vendor|decimal\.js)/.test(id) ? 'charts' : undefined,
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
