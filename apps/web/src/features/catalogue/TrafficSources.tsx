@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type { Entity } from '../../api/entities';
 import { useCurrentUser } from '../../app/AppRoutes';
-import { Checkbox, Textarea } from '../../components/controls';
+import { Textarea } from '../../components/controls';
 import { Field, Input, Select } from '../../components/ui';
 import { canEdit, EntityListPage, type EditorProps, type ListConfig } from '../../grid/EntityListPage';
 import { formatDateTime } from '../../grid/format';
 import { toast } from '../../lib/toast';
+import { StatusChecks, StatusMapInput } from '../settings/statuses';
 import { DOCS, EditorModal, useEntityForm } from './common';
 
 export interface ParamDef {
@@ -22,14 +23,6 @@ interface TemplatesResponse {
   sub_id_count: number;
 }
 
-const S2S_STATUSES = [
-  ['lead', 'Lead'],
-  ['sale', 'Sale'],
-  ['rejected', 'Rejected'],
-  ['registration', 'Registration'],
-  ['deposit', 'Deposit'],
-] as const;
-
 interface Form {
   name: string;
   template: string;
@@ -37,6 +30,7 @@ interface Form {
   s2s_postback_url: string;
   s2s_method: 'GET' | 'POST';
   s2s_statuses: string[];
+  s2s_status_map: Record<string, string>;
   parameters: Record<string, ParamDef>;
   notes: string;
 }
@@ -48,6 +42,7 @@ const empty: Form = {
   s2s_postback_url: '',
   s2s_method: 'GET',
   s2s_statuses: ['sale'],
+  s2s_status_map: {},
   parameters: {},
   notes: '',
 };
@@ -59,6 +54,7 @@ const fromEntity = (e: Entity): Form => ({
   s2s_postback_url: (e.s2s_postback_url as string) ?? '',
   s2s_method: (e.s2s_method as 'GET' | 'POST') ?? 'GET',
   s2s_statuses: (e.s2s_statuses as string[]) ?? ['sale'],
+  s2s_status_map: (e.s2s_status_map as Record<string, string>) ?? {},
   parameters: (e.parameters as Record<string, ParamDef>) ?? {},
   notes: e.notes ?? '',
 });
@@ -178,6 +174,7 @@ function SourceEditor({ id, onClose }: EditorProps) {
       s2s_postback_url: f.form.s2s_postback_url.trim() || null,
       s2s_method: f.form.s2s_method,
       s2s_statuses: f.form.s2s_statuses,
+      s2s_status_map: f.form.s2s_status_map,
       parameters: f.form.parameters,
       notes: f.form.notes || null,
     });
@@ -257,22 +254,13 @@ function SourceEditor({ id, onClose }: EditorProps) {
         </div>
       </Field>
       <Field label="Send postbacks for">
-        <div className="check-row">
-          {S2S_STATUSES.map(([k, l]) => (
-            <Checkbox
-              key={k}
-              checked={f.form.s2s_statuses.includes(k)}
-              onChange={(on) =>
-                f.set(
-                  's2s_statuses',
-                  on ? [...f.form.s2s_statuses, k] : f.form.s2s_statuses.filter((s) => s !== k),
-                )
-              }
-            >
-              {l}
-            </Checkbox>
-          ))}
-        </div>
+        <StatusChecks value={f.form.s2s_statuses} onChange={(v) => f.set('s2s_statuses', v)} />
+      </Field>
+      <Field
+        label="Status names sent as {status}"
+        hint="Optional, e.g. sale=Purchase. Unlisted statuses are sent by their key."
+      >
+        <StatusMapInput value={f.form.s2s_status_map} onChange={(v) => f.set('s2s_status_map', v)} />
       </Field>
       <div className="form-section">
         <h3>Parameters</h3>

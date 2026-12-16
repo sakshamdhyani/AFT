@@ -32,6 +32,7 @@ import { canCreate, canEdit } from '../../grid/EntityListPage';
 import { toast } from '../../lib/toast';
 import { EntityPicker, GroupPicker } from '../catalogue/common';
 import { ParametersTable, type ParamDef } from '../catalogue/TrafficSources';
+import { StatusChecks, StatusMapInput } from '../settings/statuses';
 import { FlowsPane } from './FlowsPane';
 import { TrafficLogDrawer } from './TrafficLogDrawer';
 
@@ -842,8 +843,6 @@ function TrackingTab({
   );
 }
 
-const STATUSES = ['sale', 'lead', 'rejected', 'registration', 'deposit', 'upsell'];
-
 function PostbacksTab({
   campaignId,
   items,
@@ -853,9 +852,12 @@ function PostbacksTab({
   items: Postback[];
   onChange: () => void;
 }) {
-  const [draft, setDraft] = useState<{ url: string; method: 'GET' | 'POST'; statuses: string[] } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<{
+    url: string;
+    method: 'GET' | 'POST';
+    statuses: string[];
+    status_map: Record<string, string>;
+  } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -892,7 +894,7 @@ function PostbacksTab({
         <div className="card">
           <Field
             label="URL"
-            hint="Placeholders such as {subid}, {status}, {revenue} are filled in when a conversion arrives (Phase 4)."
+            hint="Macros such as {subid}, {external_id}, {status}, {payout}, {tid}, {sub_id_1} are filled in when the conversion arrives."
           >
             <Input
               value={draft.url}
@@ -913,22 +915,13 @@ function PostbacksTab({
             />
           </Field>
           <Field label="Statuses">
-            <div className="choice-chips">
-              {STATUSES.map((s) => (
-                <Checkbox
-                  key={s}
-                  checked={draft.statuses.includes(s)}
-                  onChange={(v) =>
-                    setDraft({
-                      ...draft,
-                      statuses: v ? [...draft.statuses, s] : draft.statuses.filter((x) => x !== s),
-                    })
-                  }
-                >
-                  {s}
-                </Checkbox>
-              ))}
-            </div>
+            <StatusChecks value={draft.statuses} onChange={(v) => setDraft({ ...draft, statuses: v })} />
+          </Field>
+          <Field label="Status names sent as {status}" hint="Optional, e.g. sale=Purchase">
+            <StatusMapInput
+              value={draft.status_map}
+              onChange={(v) => setDraft({ ...draft, status_map: v })}
+            />
           </Field>
           <div className="inline-form">
             <Button
@@ -952,7 +945,10 @@ function PostbacksTab({
           </div>
         </div>
       ) : (
-        <Button type="button" onClick={() => setDraft({ url: '', method: 'GET', statuses: ['sale'] })}>
+        <Button
+          type="button"
+          onClick={() => setDraft({ url: '', method: 'GET', statuses: ['sale'], status_map: {} })}
+        >
           <Plus size={15} /> Add a postback
         </Button>
       )}

@@ -1677,3 +1677,94 @@ code {
   width: 84px;
   flex: none;
 }
+
+/* ---- Phase 4: conversions ---- */
+.tag-input {
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 6px;
+}
+.tag-input .combo-input {
+  flex: 1;
+  min-width: 90px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ct-table td {
+  vertical-align: middle;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.settings-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  max-width: 900px;
+  margin-bottom: 20px;
+}
+.settings-card .inline-form {
+  align-items: flex-end;
+}
+.align-end {
+  margin-bottom: 14px;
+}
+.section-title {
+  font-size: 18px;
+  margin: 18px 0 6px;
+}
+.alias-table {
+  max-width: 900px;
+}
+.alias-table td {
+  padding: 6px 8px;
+}
+.import-summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 14px 0 8px;
+  flex-wrap: wrap;
+}
+.badge-ok {
+  background: rgba(76, 193, 90, 0.18);
+  color: #7fd889;
+}
+.badge-warn {
+  background: rgba(229, 72, 77, 0.18);
+  color: #ff8a8d;
+}
+.text-ok {
+  color: var(--positive);
+}
+.text-danger {
+  color: var(--danger);
+}
+.log-table td {
+  vertical-align: top;
+}
+.pager {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  background: var(--panel-2);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.textarea.mono {
+  width: 100%;
+  max-width: 900px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}

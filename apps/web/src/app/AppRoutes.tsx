@@ -12,6 +12,11 @@ import { LandingsPage } from '../features/catalogue/Landings';
 import { ArchivePage } from '../features/maintenance/ArchivePage';
 import { UiKitPage } from '../features/uikit/UiKitPage';
 import { CampaignsPage } from '../features/campaigns/CampaignsPage';
+import { ImportConversionsPage } from '../features/maintenance/ImportConversionsPage';
+import { LogsPage } from '../features/maintenance/LogsPage';
+import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
+import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
+import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
 import { CampaignEditorPage } from '../features/campaigns/CampaignEditor';
 import type { Section } from '../api/types';
 import { Layout } from './Layout';
@@ -64,6 +69,31 @@ const BUILT: Record<string, React.ReactNode> = {
     <SectionGuard section="sources">
       <TrafficSourcesPage />
     </SectionGuard>
+  ),
+  '/settings/conversion_types': (
+    <AdminOnly>
+      <ConversionTypesPage />
+    </AdminOnly>
+  ),
+  '/settings/postback': (
+    <AdminOnly>
+      <PostbackSettingsPage />
+    </AdminOnly>
+  ),
+  '/settings/custom_metrics': (
+    <AdminOnly>
+      <CustomMetricsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/import_conversions': (
+    <AdminOnly>
+      <ImportConversionsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/logs': (
+    <AdminOnly>
+      <LogsPage />
+    </AdminOnly>
   ),
   '/maintenance/archive': (
     <AdminOnly>

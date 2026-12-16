@@ -108,8 +108,8 @@ export function Checkbox({
   );
 }
 
-export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className="input textarea" {...props} />;
+export function Textarea({ className = '', ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={`input textarea ${className}`} {...props} />;
 }
 
 export async function copyText(text: string) {
