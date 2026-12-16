@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { ipToBigInt, type ClickInput, type Enrichment } from '@aft/engine';
 import {
   createBotChecker,
+  isSpamReferrer,
   parseReferrer,
   parseUa,
   primaryLanguage,
@@ -79,6 +80,7 @@ export function enrich(
   let botReason = checker.c.check(input.userAgent);
   if (!botReason && cfg.settings.botIpList && cfg.botRanges.size && cfg.botRanges.has(ipToBigInt(input.ip)))
     botReason = 'ip_list';
+  if (!botReason && cfg.settings.spamReferrers && ref.host && isSpamReferrer(ref.host)) botReason = 'spam_referrer';
   return {
     country: g?.country ?? '',
     region: g?.region ?? '',

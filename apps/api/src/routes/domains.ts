@@ -385,19 +385,32 @@ export const domainRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
  * so the user cannot lock themselves out.
  */
 export function adminHostGuard(deps: AppDeps): (host: string) => Promise<boolean> {
-  let cache: { at: number; denied: Set<string> } | null = null;
+  let cache: { at: number; denied: Set<string>; byIp: boolean } | null = null;
   return async (host: string) => {
     const name = host
       .toLowerCase()
       .replace(/:\d+$/, '')
       .replace(/^\[|\]$/g, '');
-    if (!name || isIP(name) || name === 'localhost') return true;
+    if (!name || name === 'localhost' || isLoopback(name)) return true;
     if (!cache || Date.now() - cache.at > 5000) {
-      const r = await deps.pool.query<{ name: string }>(
-        'select name::text from domains where deleted_at is null and not admin_access',
-      );
-      cache = { at: Date.now(), denied: new Set(r.rows.map((x) => x.name)) };
+      const [r, s] = await Promise.all([
+        deps.pool.query<{ name: string }>(
+          'select name::text from domains where deleted_at is null and not admin_access',
+        ),
+        deps.pool.query<{ value: unknown }>(`select value from settings where key = 'main.admin_by_ip'`),
+      ]);
+      cache = {
+        at: Date.now(),
+        denied: new Set(r.rows.map((x) => x.name)),
+        byIp: s.rows[0]?.value !== false,
+      };
     }
+    // Settings → Main → "Admin dashboard accessible by IP"; loopback always works (SSH tunnel).
+    if (isIP(name)) return cache.byIp;
     return !cache.denied.has(name);
   };
+}
+
+export function isLoopback(host: string): boolean {
+  return host === '::1' || /^127\./.test(host) || host === '::ffff:127.0.0.1';
 }

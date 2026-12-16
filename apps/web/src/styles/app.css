@@ -2207,3 +2207,45 @@ th.sortable button {
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Phase 7: settings ---------- */
+.setting-check {
+  margin: 10px 0;
+}
+.setting-check .field-hint {
+  margin: 2px 0 0 26px;
+}
+.collapse-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.list-preview {
+  margin-top: 10px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre;
+  font-size: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.list-preview .link {
+  display: block;
+  margin-top: 6px;
+}

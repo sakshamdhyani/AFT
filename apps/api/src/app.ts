@@ -30,6 +30,7 @@ import { reportRoutes } from './routes/reports.js';
 import { bwListRoutes } from './routes/bw-lists.js';
 import { adminHostGuard, domainRoutes } from './routes/domains.js';
 import { geoRoutes } from './routes/geo.js';
+import { settingsRoutes } from './routes/settings.js';
 import { entityRoutes } from './entities/crud.js';
 import { ENTITIES } from './entities/defs.js';
 
@@ -147,6 +148,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(bwListRoutes, { deps });
         await api.register(domainRoutes, { deps });
         await api.register(geoRoutes, { deps });
+        await api.register(settingsRoutes, { deps });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

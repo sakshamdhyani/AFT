@@ -17,6 +17,7 @@ import {
   processExports,
   resetStuckGeoDownloads,
   retention,
+  purgeArchive,
   runGeoUpdates,
 } from '@aft/db';
 
@@ -133,7 +134,8 @@ async function hourly() {
     const created = [...(await ensureClickPartitions(pool)), ...(await ensureConversionPartitions(pool))];
     const r = await retention(pool);
     const exportsRemoved = await cleanupExports(pool, dataDir);
-    logger.info({ created, ...r, exportsRemoved }, 'partitions and retention');
+    const archivePurged = await purgeArchive(pool, dataDir);
+    logger.info({ created, ...r, exportsRemoved, archivePurged }, 'partitions and retention');
   } catch (err) {
     logger.error({ err }, 'partition job failed');
   }

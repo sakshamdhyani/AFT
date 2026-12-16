@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import type pg from 'pg';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -112,7 +114,53 @@ export async function retention(
   await pool.query(
     `delete from s2s_jobs where status <> 'pending' and updated_at < now() - interval '30 days'`,
   );
+  const audit = await pool.query<{ value: number }>(
+    `select value from settings where key = 'system.audit_retention_days'`,
+  );
+  await pool.query('delete from audit_log where created_at < $1', [
+    addDays(now, -(Number(audit.rows[0]?.value ?? 180) || 180)).toISOString(),
+  ]);
   const logs = await pool.query(`delete from traffic_log where created_at < now() - interval '2 days'`);
   await pool.query('delete from traffic_log_watch where until < now()');
   return { dropped, logs: logs.rowCount ?? 0 };
+}
+
+const ARCHIVE_TABLES = ['campaigns', 'landings', 'offers', 'traffic_sources', 'affiliate_networks', 'domains'];
+
+/**
+ * Deletes archived (soft-deleted) records older than Settings → System → "Archive retention".
+ * A record another row still points at (say an offer used in a flow) is skipped and retried later.
+ * Landing and offer folders go with their rows.
+ */
+export async function purgeArchive(pool: pg.Pool, dataDir: string, now = new Date()): Promise<number> {
+  const s = await pool.query<{ value: number }>(
+    `select value from settings where key = 'system.archive_retention_days'`,
+  );
+  const cutoff = addDays(now, -(Number(s.rows[0]?.value ?? 60) || 60)).toISOString();
+  let n = 0;
+  for (const t of ARCHIVE_TABLES) {
+    const ids = await pool.query<{ id: string }>(
+      `select id::text from ${t} where deleted_at is not null and deleted_at < $1 limit 1000`,
+      [cutoff],
+    );
+    const hasFolder = t === 'landings' || t === 'offers';
+    for (const { id } of ids.rows) {
+      try {
+        const r = await pool.query<{ folder?: string | null }>(
+          `delete from ${t} where id = $1 and deleted_at is not null${hasFolder ? ' returning folder' : ''}`,
+          [id],
+        );
+        n += r.rowCount ?? 0;
+        const folder = r.rows[0]?.folder;
+        if (hasFolder && typeof folder === 'string' && /^[a-z]_[0-9a-f]{12}$/.test(folder))
+          await rm(path.join(dataDir, t === 'offers' ? 'offers' : 'landers', folder), {
+            recursive: true,
+            force: true,
+          });
+      } catch (e) {
+        if ((e as { code?: string }).code !== '23503') throw e; // still referenced: keep for now
+      }
+    }
+  }
+  return n;
 }

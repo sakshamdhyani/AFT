@@ -23,6 +23,7 @@ import { Button, Field, Input, PageHeader, Select, Spinner } from '../../compone
 import { formatMetric, metricTone } from '../../grid/format';
 import { resolveRange, type RangeState } from '../../lib/dates';
 import { toast } from '../../lib/toast';
+import { useUiSettings, type UiSettings } from '../settings/uiSettings';
 import {
   DIM_OP_LABELS,
   dimText,
@@ -65,13 +66,14 @@ interface Builder {
   sort: { column: string; dir: 'asc' | 'desc' } | null;
 }
 
-const blank = (): Builder => ({
+/** A new report starts from Settings → System defaults (display, conversion date). */
+const blank = (ui?: UiSettings): Builder => ({
   range: { preset: 'last_7' },
   groupings: ['campaign'],
   metrics: DEFAULT_METRICS,
   filters: [],
-  conversion_date: 'conversion',
-  display: 'tree',
+  conversion_date: ui?.report_conversion_date ?? 'conversion',
+  display: ui?.report_display ?? 'tree',
   sort: null,
 });
 
@@ -86,7 +88,8 @@ export function ReportBuilderPage() {
   const metrics = useMetrics();
   const saved = useSavedReports();
   const current = id ? saved.data?.find((s) => s.id === id) : undefined;
-  const [b, setB] = useState<Builder>(blank);
+  const ui = useUiSettings().data;
+  const [b, setB] = useState<Builder>(() => blank(ui));
   const [run, setRun] = useState<{ def: ReportDefinition; display: 'tree' | 'table' } | null>(null);
   const [saveOpen, setSaveOpen] = useState<'save' | 'save_as' | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -94,7 +97,7 @@ export function ReportBuilderPage() {
   // Load a saved report (or reset for a new one) when the route changes.
   useEffect(() => {
     if (!id) {
-      setB(blank());
+      setB(blank(ui));
       setRun(null);
       return;
     }
@@ -112,6 +115,12 @@ export function ReportBuilderPage() {
     setB(next);
     setRun({ def: toDefinition(next, tz), display: next.display });
   }, [id, current?.id]);
+
+  // Settings may arrive after the page: apply their defaults to a new, not yet run report.
+  useEffect(() => {
+    if (ui && !id && !run)
+      setB((x) => ({ ...x, conversion_date: ui.report_conversion_date, display: ui.report_display }));
+  }, [ui]);
 
   const dimMap = useMemo(() => new Map((dims.data ?? []).map((d) => [d.key, d])), [dims.data]);
   const reg = metricMap(metrics.data);

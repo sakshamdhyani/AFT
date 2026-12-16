@@ -1,0 +1,185 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { createDb, createPool, migrate, resetSchema, seed } from '@aft/db';
+import type { AppDeps } from './deps.js';
+import { API_PREFIX, buildApp } from './app.js';
+import { issueSetupToken } from './routes/setup.js';
+
+/** Phase 7: settings, bot lists, maintenance tools, against TEST_DATABASE_URL (wiped). */
+const url = process.env.TEST_DATABASE_URL;
+const A = (p: string) => `${API_PREFIX}${p}`;
+
+interface Session {
+  cookie: string;
+  csrf: string;
+}
+function sessionFrom(res: LightMyRequestResponse): Session {
+  const cookies = res.cookies as { name: string; value: string }[];
+  const sid = cookies.find((c) => c.name === 'aft_sid')!.value;
+  const csrf = cookies.find((c) => c.name === 'aft_csrf')!.value;
+  return { cookie: `aft_sid=${sid}; aft_csrf=${csrf}`, csrf };
+}
+
+describe.skipIf(!url)('phase 7 (integration)', () => {
+  let app: FastifyInstance;
+  let deps: AppDeps;
+  let admin: Session;
+
+  const call = (
+    s: Session | null,
+    method: string,
+    p: string,
+    payload?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    app.inject({
+      method: method as 'GET',
+      url: A(p),
+      payload: payload as object,
+      headers: { ...(s ? { cookie: s.cookie, 'x-csrf-token': s.csrf } : {}), ...headers },
+    });
+
+  beforeAll(async () => {
+    const pool = createPool(url!, 4);
+    await resetSchema(pool);
+    await migrate(pool);
+    await seed(pool);
+    deps = {
+      pool,
+      db: createDb(pool),
+      redis: null,
+      fastHashing: true,
+      dataDir: mkdtempSync(path.join(tmpdir(), 'aft-data-')),
+    };
+    app = await buildApp({ logger: false, deps, checks: { db: async () => true, redis: async () => true } });
+    await app.ready();
+    const token = (await issueSetupToken(deps))!;
+    admin = sessionFrom(
+      await call(null, 'POST', '/setup', {
+        setup_token: token,
+        login: 'boss',
+        password: 'a-long-password-1',
+      }),
+    );
+  });
+  afterAll(async () => {
+    await app?.close();
+    await deps?.db.destroy();
+  });
+
+  it('reads and writes general settings with validation and audit', async () => {
+    const get = await call(admin, 'GET', '/settings/general');
+    expect(get.statusCode).toBe(200);
+    expect(get.json().values).toMatchObject({
+      'main.lander_path': '/lander',
+      'system.report_display': 'tree',
+    });
+    expect(get.json().param_fields).toContain('sub_id_30');
+
+    const epoch = async () =>
+      (await deps.pool.query('select epoch from config_epoch')).rows[0].epoch as string;
+    const e0 = await epoch();
+    const ok = await call(admin, 'PATCH', '/settings/general', {
+      'main.lander_path': '/lp',
+      'main.s2s_timeout_s': 20,
+      'system.report_display': 'table',
+      'bots.spam_referrers': true,
+      'main.param_aliases': { sub_id_1: ['clickid', 'gclid'], keyword: [] },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().changed.sort()).toEqual(
+      [
+        'bots.spam_referrers',
+        'main.lander_path',
+        'main.param_aliases',
+        'main.s2s_timeout_s',
+        'system.report_display',
+      ].sort(),
+    );
+    expect(ok.json().values['main.param_aliases']).toEqual({ sub_id_1: ['clickid', 'gclid'] });
+    expect(BigInt(await epoch())).toBeGreaterThan(BigInt(e0));
+    const audit = await deps.pool.query(
+      `select diff->'before' as before, diff->'after' as after from audit_log where resource = 'settings' order by id desc limit 1`,
+    );
+    expect(audit.rows[0].after).toMatchObject({ 'main.lander_path': '/lp' });
+    expect(audit.rows[0].before).toMatchObject({ 'main.lander_path': '/lander' });
+
+    for (const [body, field] of [
+      [{ 'main.lander_path': '/admin' }, 'main.lander_path'],
+      [{ 'main.lander_path': 'no-slash' }, 'main.lander_path'],
+      [{ 'main.s2s_timeout_s': 0 }, 'main.s2s_timeout_s'],
+      [{ 'main.currency': 'XYZ' }, 'main.currency'],
+      [{ 'main.param_aliases': { sub_id_1: ['x'], sub_id_2: ['X'] } }, 'main.param_aliases'],
+    ] as const) {
+      const bad = await call(admin, 'PATCH', '/settings/general', body);
+      expect(bad.statusCode, JSON.stringify(body)).toBe(422);
+      expect(JSON.stringify(bad.json().error)).toContain(field.split('.').pop()!);
+    }
+    expect((await call(admin, 'PATCH', '/settings/general', { 'nope.key': true })).statusCode).toBe(422);
+
+    // Turning off admin-by-IP while signed in through an IP would lock the admin out.
+    const lock = await call(
+      admin,
+      'PATCH',
+      '/settings/general',
+      { 'main.admin_by_ip': false },
+      { host: '203.0.113.9' },
+    );
+    expect(lock.statusCode).toBe(422);
+    const viaDomain = await call(
+      admin,
+      'PATCH',
+      '/settings/general',
+      { 'main.admin_by_ip': false },
+      { host: 'admin.example.com' },
+    );
+    expect(viaDomain.statusCode).toBe(200);
+    // Public IP host is now refused; loopback still works.
+    await new Promise((r) => setTimeout(r, 5100)); // guard cache
+    expect((await call(admin, 'GET', '/settings/ui', undefined, { host: '203.0.113.9' })).statusCode).toBe(
+      404,
+    );
+    const ui = await call(admin, 'GET', '/settings/ui', undefined, { host: '127.0.0.1:4000' });
+    expect(ui.statusCode).toBe(200);
+    expect(ui.json()).toEqual({
+      campaign_autosave: false,
+      report_display: 'table',
+      report_conversion_date: 'conversion',
+    });
+    await deps.pool.query(`update settings set value = 'true' where key = 'main.admin_by_ip'`);
+  }, 15_000);
+
+  it('merges bot IP ranges, removes addresses and manages signatures', async () => {
+    const add = await call(admin, 'POST', '/settings/bot-lists/ips', {
+      action: 'add',
+      text: '10.0.0.0/25\n10.0.0.128/25\n1.2.3.4\nnot-an-ip\n2001:db8::/32 # docs',
+    });
+    expect(add.statusCode).toBe(200);
+    expect(add.json().ips).toEqual(['1.2.3.4/32', '10.0.0.0/24', '2001:db8::/32']);
+    expect(add.json().rejected).toEqual(['not-an-ip']);
+
+    const cut = await call(admin, 'POST', '/settings/bot-lists/ips', {
+      action: 'remove',
+      text: '10.0.0.64-10.0.0.127',
+    });
+    expect(cut.json().ips).toEqual(['1.2.3.4/32', '10.0.0.0/26', '10.0.0.128/25', '2001:db8::/32']);
+    const rows = await deps.pool.query(`select count(*)::int as n from bot_ip_ranges where source = 'user'`);
+    expect(rows.rows[0].n).toBe(4);
+
+    const sig = await call(admin, 'POST', '/settings/bot-lists/signatures', {
+      action: 'add',
+      text: 'MyMonitor/1.0\nab\nheadless\nheadless',
+    });
+    expect(sig.json().signatures).toEqual(['headless', 'MyMonitor/1.0']);
+    const rm = await call(admin, 'POST', '/settings/bot-lists/signatures', {
+      action: 'remove',
+      text: 'HEADLESS',
+    });
+    expect(rm.json().signatures).toEqual(['MyMonitor/1.0']);
+    const clear = await call(admin, 'POST', '/settings/bot-lists/ips', { action: 'clear' });
+    expect(clear.json().ips).toEqual([]);
+  });
+});

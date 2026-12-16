@@ -4,6 +4,12 @@ import { LoginPage } from '../features/login/LoginPage';
 import { SetupPage } from '../features/setup/SetupPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import {
+  BotListsPage,
+  MainSettingsPage,
+  PrivacySettingsPage,
+  SystemSettingsPage,
+} from '../features/settings/GeneralSettingsPages';
 import { PlaceholderPage } from '../features/placeholder/PlaceholderPage';
 import { TrafficSourcesPage } from '../features/catalogue/TrafficSources';
 import { AffiliateNetworksPage } from '../features/catalogue/AffiliateNetworks';
@@ -102,6 +108,26 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/geo_profiles': (
     <AdminOnly>
       <GeoProfilesPage />
+    </AdminOnly>
+  ),
+  '/settings/main': (
+    <AdminOnly>
+      <MainSettingsPage />
+    </AdminOnly>
+  ),
+  '/settings/bot_lists': (
+    <AdminOnly>
+      <BotListsPage />
+    </AdminOnly>
+  ),
+  '/settings/system': (
+    <AdminOnly>
+      <SystemSettingsPage />
+    </AdminOnly>
+  ),
+  '/settings/privacy': (
+    <AdminOnly>
+      <PrivacySettingsPage />
     </AdminOnly>
   ),
   '/settings/conversion_types': (

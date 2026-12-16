@@ -32,6 +32,7 @@ import { canCreate, canEdit } from '../../grid/EntityListPage';
 import { toast } from '../../lib/toast';
 import { EntityPicker, GroupPicker } from '../catalogue/common';
 import { ParametersTable, type ParamDef } from '../catalogue/TrafficSources';
+import { useUiSettings } from '../settings/uiSettings';
 import { StatusChecks, StatusMapInput } from '../settings/statuses';
 import { FlowsPane } from './FlowsPane';
 import { TrafficLogDrawer } from './TrafficLogDrawer';
@@ -252,8 +253,9 @@ export function CampaignEditorPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const save = async () => {
+  const save = async (opts: { auto?: boolean } = {}) => {
     if (!form.name.trim()) {
+      if (opts.auto) return;
       setTab('general');
       return setErrors({ name: 'Required' });
     }
@@ -265,7 +267,7 @@ export function CampaignEditorPage() {
         body: toBody(form),
       });
       void qc.invalidateQueries({ queryKey: ['campaigns'] });
-      toast.success(isNew ? 'Campaign created' : 'Campaign saved');
+      if (!opts.auto) toast.success(isNew ? 'Campaign created' : 'Campaign saved');
       if (isNew) nav(`/campaigns/${saved.id}/general`, { replace: true });
       else {
         const f = fromCampaign(saved);
@@ -282,6 +284,17 @@ export function CampaignEditorPage() {
       setSaving(false);
     }
   };
+
+  // Settings → Main → "Enable campaign autosave": save an existing campaign 3 s after the last change.
+  const uiSettings = useUiSettings();
+  const autosave = uiSettings.data?.campaign_autosave === true && !isNew && editable;
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!autosave || !dirty || saving) return;
+    const t = setTimeout(() => void saveRef.current({ auto: true }), 3000);
+    return () => clearTimeout(t);
+  }, [autosave, dirty, saving, form]);
 
   const menuAction = async (fn: () => Promise<unknown>, ok: string) => {
     try {

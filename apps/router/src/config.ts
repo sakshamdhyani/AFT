@@ -26,6 +26,7 @@ export interface RouterSettings {
   botUaList: boolean;
   botIpList: boolean;
   emptyUaIsBot: boolean;
+  spamReferrers: boolean;
   statsEnabled: boolean;
   /** Path key of the conversion postback endpoint, `/<key>/postback`. */
   postbackKey: string;
@@ -139,6 +140,7 @@ export class RouterConfig {
       botUaList: s['bots.extra_ua_list'] !== false,
       botIpList: s['bots.ip_list'] !== false,
       emptyUaIsBot: s['bots.empty_ua_is_bot'] === true,
+      spamReferrers: s['bots.spam_referrers'] === true,
       statsEnabled: s['system.stats_enabled'] !== false,
     };
     this.geoDbs = geo.rows;
