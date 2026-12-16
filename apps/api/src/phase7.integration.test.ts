@@ -1,3 +1,4 @@
+import { signSimulate } from './routes/maintenance.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -312,5 +313,17 @@ describe.skipIf(!url)('phase 7 (integration)', () => {
       expect(all.lines[0].msg).toBe('ingest failed');
       expect(all.lines.find((l: { msg: string }) => l.msg === 'clicks ingested').extra).toBe('{"files":2}');
     } else expect(body.source).toBe('journal');
+  });
+
+  it('validates simulate requests before calling the router', async () => {
+    expect((await call(admin, 'POST', '/maintenance/simulate', { campaign_id: '999999' })).statusCode).toBe(
+      404,
+    );
+    const bad = await call(admin, 'POST', '/maintenance/simulate', {
+      campaign_id: '1',
+      lists: { ips: ['not-an-ip'] },
+    });
+    expect(bad.statusCode).toBe(422);
+    expect(signSimulate('k', '{}')).toMatch(/^[0-9a-f]{64}$/);
   });
 });

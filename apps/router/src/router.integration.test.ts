@@ -16,6 +16,7 @@ import {
 import { domainCheckAnswer } from '@aft/config';
 import { MemoryStore } from '@aft/engine';
 import { buildRouter } from './app.js';
+import { signSimulate } from './simulate.js';
 import { RouterConfig } from './config.js';
 
 /** End to end: DB config → router → events → worker ingest → clicks + rollups. */
@@ -298,5 +299,74 @@ describe.skipIf(!url)('click router (integration)', () => {
     await cfg.refresh();
     expect(cfg.epoch).toBeGreaterThan(before);
     expect(cfg.geoSources).toMatchObject({ country: 'dbip_city_lite' });
+  });
+
+  it('simulates clicks without recording anything (Phase 7.5)', async () => {
+    await pool.query(
+      `update flows set filters = '[{"type":"device_type","values":["mobile"]}]' where id = $1`,
+      [ids.lpFlow],
+    );
+    await cfg.refresh();
+    const body = JSON.stringify({
+      campaign_id: ids.campaign,
+      count: 3,
+      lists: {
+        ips: ['198.51.100.10', '198.51.100.11', '203.0.113.9'],
+        user_agents: [
+          IPHONE,
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+        ],
+        keywords: ['keto'],
+        sub_ids: { '1': ['feed'] },
+        params: ['fbclid=abc'],
+      },
+    });
+    const sim = (b: string, sig: string, headers: Record<string, string> = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/_aft/simulate',
+        headers: { host: '127.0.0.1:4100', 'content-type': 'text/plain', 'x-aft-signature': sig, ...headers },
+        payload: b,
+      });
+    expect((await sim(body, 'bad')).statusCode).toBe(404);
+    expect((await sim(body, signSimulate('s3cret', body), { 'x-forwarded-for': '1.2.3.4' })).statusCode).toBe(
+      404,
+    );
+    events.splice(0);
+    const res = await sim(body, signSimulate('s3cret', body));
+    expect(res.statusCode).toBe(200);
+    const out = res.json();
+    expect(out.campaign).toBe('Main');
+    // Golden: phone → Mobile flow with the local landing and its offer; desktop → default flow
+    // meta redirect; the blocked range → forced 404 flow.
+    expect(
+      out.clicks.map(
+        (c: {
+          flow: string;
+          landing: string | null;
+          offer: string | null;
+          result: string;
+          url: string | null;
+        }) => [c.flow, c.landing, c.offer, c.result, c.url?.replace(/s=[^&]+/, 's=SUBID') ?? null],
+      ),
+    ).toEqual([
+      ['Mobile', 'Local', null, 'Local landing page', null],
+      [
+        'Default',
+        null,
+        null,
+        'HTML page (meta, JS or frame redirect)',
+        'https://fallback.example.com/?s=SUBID',
+      ],
+      ['Block bots', null, null, '404 Not Found', null],
+    ]);
+    expect(out.clicks[0].query).toEqual({ keyword: 'keto', placement: 'feed', fbclid: 'abc' });
+    expect(out.clicks[0].visitor).toMatchObject({
+      ip: '198.51.100.10',
+      device_type: 'mobile',
+      is_bot: false,
+    });
+    expect(out.clicks[2].log.join('\n')).toMatch(/Block bots/);
+    expect(events).toEqual([]);
   });
 });

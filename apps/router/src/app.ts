@@ -23,6 +23,7 @@ import type { GeoDb } from '@aft/geo';
 import type { RouterConfig, DomainCfg } from './config.js';
 import { clickInput, clientIp, enrich } from './enrich.js';
 import { injectBase, safeFetch, type FetchedPage } from './safe-fetch.js';
+import { simulate, verifySimulate, type SimulateRequest } from './simulate.js';
 import type { RouterEvent } from './spill.js';
 
 export interface RouterOptions {
@@ -410,6 +411,18 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
   }
 
   app.get('/', handle);
+  // Maintenance → Simulate traffic, called by the local api only.
+  app.post('/_aft/simulate', async (req, reply) => {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+    const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
+    const sig = String(req.headers['x-aft-signature'] ?? '');
+    if (!local || req.headers['x-forwarded-for'] || !verifySimulate(e.secret, raw, sig))
+      return notFound(reply);
+    const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as SimulateRequest;
+    const r = await simulate(e.config, e.geo ?? null, e.secret, body);
+    return r ? reply.send(r) : reply.status(404).send({ error: 'campaign not found' });
+  });
+
   app.get('/*', handle);
   app.post('/*', handle);
   app.setNotFoundHandler((_req, reply) => notFound(reply));

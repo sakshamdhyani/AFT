@@ -22,6 +22,7 @@ import { UiKitPage } from '../features/uikit/UiKitPage';
 import { CampaignsPage } from '../features/campaigns/CampaignsPage';
 import { ImportConversionsPage } from '../features/maintenance/ImportConversionsPage';
 import { LogsPage } from '../features/maintenance/LogsPage';
+import { SimulatePage } from '../features/maintenance/SimulatePage';
 import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
 import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
 import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
@@ -170,6 +171,11 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/archive': (
     <AdminOnly>
       <ArchivePage />
+    </AdminOnly>
+  ),
+  '/maintenance/simulate': (
+    <AdminOnly>
+      <SimulatePage />
     </AdminOnly>
   ),
   '/ui-kit': (

@@ -2371,3 +2371,42 @@ tr.clickable {
   font-size: 12px;
   white-space: pre-wrap;
 }
+.sim-layout {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 20px;
+  align-items: start;
+  margin-top: 12px;
+}
+.sim-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sim-form textarea {
+  resize: vertical;
+  font-size: 12px;
+}
+.sim-results {
+  min-width: 0;
+}
+.sim-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+@media (max-width: 1000px) {
+  .sim-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.sim-row {
+  display: flex;
+  align-items: flex-start;
+}
+.sim-grow {
+  flex: 1;
+  min-width: 0;
+}

@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
 import { readdir, readFile, stat, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +8,7 @@ import { promisify } from 'node:util';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { env } from '@aft/config';
+import { appSecret, env, NotFoundError, ValidationError } from '@aft/config';
 import { JOB_SCHEDULE } from '@aft/db';
 import type { AppDeps } from '../deps.js';
 import { requireAdmin } from '../auth/plugin.js';
@@ -565,3 +567,79 @@ export const logRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
     async (req) => readSystemLogs(deps.dataDir, req.query),
   );
 };
+
+// ---- Simulate traffic (docs/build/09 §9) -----------------------------------------------------
+
+const lines = z.array(z.string().trim().max(2048)).max(1000).default([]);
+const simulateBody = z.object({
+  campaign_id: z.string().regex(/^\d+$/),
+  count: z.number().int().min(1).max(500).default(10),
+  host: z.string().trim().max(253).optional(),
+  lists: z
+    .object({
+      ips: lines,
+      referrers: lines,
+      keywords: lines,
+      user_agents: lines,
+      languages: lines,
+      sources: lines,
+      sub_ids: z.record(z.string().regex(/^([1-9]|[12]\d|30)$/), lines).default({}),
+      params: lines,
+    })
+    .prefault({}),
+});
+
+export const simulateRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { deps }) => {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+  r.post(
+    '/maintenance/simulate',
+    { preValidation: requireAdmin, schema: { tags: ['maintenance'], body: simulateBody } },
+    async (req) => {
+      const b = req.body;
+      const clean = (l: string[]) => l.filter(Boolean);
+      const bad = clean(b.lists.ips).filter((ip) => !isIP(ip));
+      if (bad.length)
+        throw new ValidationError(`Not an IP address: ${bad.slice(0, 3).join(', ')}`, {
+          fields: { ips: 'Not an IP' },
+        });
+      const campaign = await deps.pool.query<{ name: string }>(
+        'select name from campaigns where id = $1 and deleted_at is null',
+        [b.campaign_id],
+      );
+      if (!campaign.rowCount) throw new NotFoundError('Campaign');
+      const payload = JSON.stringify({
+        campaign_id: b.campaign_id,
+        count: b.count,
+        host: b.host,
+        lists: {
+          ips: clean(b.lists.ips),
+          referrers: clean(b.lists.referrers),
+          keywords: clean(b.lists.keywords),
+          user_agents: clean(b.lists.user_agents),
+          languages: clean(b.lists.languages),
+          sources: clean(b.lists.sources),
+          sub_ids: Object.fromEntries(Object.entries(b.lists.sub_ids).map(([k, v]) => [k, clean(v)])),
+          params: clean(b.lists.params),
+        },
+      });
+      const cfg = env();
+      const secret = appSecret(deps.dataDir, cfg.APP_SECRET);
+      const res = await fetch(`http://${cfg.ROUTER_HOST}:${cfg.ROUTER_PORT}/_aft/simulate`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'x-aft-signature': signSimulate(secret, payload) },
+        body: payload,
+        signal: AbortSignal.timeout(30_000),
+      }).catch(() => null);
+      if (!res) throw new ValidationError('The click router is not running; start it and try again');
+      if (res.status === 404)
+        throw new NotFoundError('Campaign (the router does not see it yet; try again in a few seconds)');
+      if (!res.ok) throw new ValidationError(`The router answered ${res.status}`);
+      return res.json();
+    },
+  );
+};
+
+/** Same signature as the router's (apps/router/src/simulate.ts). */
+export function signSimulate(secret: string, body: string): string {
+  return createHmac('sha256', secret).update(`aft-simulate:${body}`).digest('hex');
+}
