@@ -34,6 +34,7 @@ import {
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
 const pool = createPool(config.DATABASE_URL, 4);
+const readPool = config.REPORTS_DATABASE_URL ? createPool(config.REPORTS_DATABASE_URL, 2) : pool;
 const redis = createRedis(config.REDIS_URL);
 redis.on('error', () => undefined);
 const dataDir = resolveDataDir(config.DATA_DIR);
@@ -106,7 +107,7 @@ async function exportTick() {
   if (exporting) return;
   exporting = true;
   try {
-    const n = await jobs.track('exports', () => processExports(pool, dataDir));
+    const n = await jobs.track('exports', () => processExports(pool, dataDir, 2, readPool));
     if (n) logger.info({ exports: n }, 'report exports written');
   } catch (err) {
     logger.error({ err }, 'export loop failed');
@@ -213,6 +214,7 @@ const shutdown = async () => {
     await new Promise((r) => setTimeout(r, 50));
   await jobs.flush(pool).catch(() => undefined);
   await pool.end();
+  if (readPool !== pool) await readPool.end();
   redis.disconnect();
   process.exit(0);
 };

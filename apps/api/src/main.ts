@@ -12,6 +12,7 @@ const trackerUrl =
   (config.NODE_ENV === 'development' ? `http://localhost:${config.ROUTER_PORT}` : undefined);
 const logger = createLogger({ name: 'api', level: config.LOG_LEVEL });
 const pool = createPool(config.DATABASE_URL);
+const reportPool = config.REPORTS_DATABASE_URL ? createPool(config.REPORTS_DATABASE_URL) : undefined;
 const db = createDb(pool);
 const redis = createRedis(config.REDIS_URL);
 let lastRedisWarn = 0;
@@ -41,7 +42,7 @@ function readVersion(): string {
 
 const app = await buildApp({
   logger,
-  deps: { pool, db, redis, dataDir: resolveDataDir(config.DATA_DIR), trackerUrl },
+  deps: { pool, reportPool, db, redis, dataDir: resolveDataDir(config.DATA_DIR), trackerUrl },
   checks: { db: () => pingDb(pool), redis: () => pingRedis(redis) },
   webDist,
   version: readVersion(),

@@ -133,7 +133,7 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
       requireReports(user);
       const reg = await loadRegistry(deps);
       const sc = await reportScope(deps, user);
-      return runReport(deps.pool, reg, req.body.definition as ReportDefinition, sc, {
+      return runReport(deps.reportPool ?? deps.pool, reg, req.body.definition as ReportDefinition, sc, {
         page: req.body.page,
         perPage: req.body.per_page,
         noTotals: !req.body.totals,
@@ -177,14 +177,20 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
       const base = { range: b.range, filters, conversion_date: 'conversion' as const };
       const metrics = b.metrics.filter((m) => !sc.hidden.has(m));
       if (!metrics.length) throw new ValidationError('Pick at least one metric');
-      const series = await runReport(deps.pool, reg, { ...base, groupings: [granularity], metrics }, sc, {
-        perPage: 1000,
-      }).catch(asValidation);
+      const series = await runReport(
+        deps.reportPool ?? deps.pool,
+        reg,
+        { ...base, groupings: [granularity], metrics },
+        sc,
+        {
+          perPage: 1000,
+        },
+      ).catch(asValidation);
       const widgetMetrics = ['clicks', 'uc_campaign', 'conversions'].filter((m) => !sc.hidden.has(m));
       const widgets: Record<string, unknown> = {};
       for (const w of b.widgets) {
         const res = await runReport(
-          deps.pool,
+          deps.reportPool ?? deps.pool,
           reg,
           { ...base, groupings: [w], metrics: widgetMetrics, sort: { column: 'clicks', dir: 'desc' } },
           sc,
@@ -259,7 +265,7 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
         params.push(b.cursor.at, b.cursor.key);
         where.push(`(c.created_at, c.subid) < ($${params.length - 1}::timestamptz, $${params.length})`);
       }
-      const rows = await deps.pool.query(
+      const rows = await (deps.reportPool ?? deps.pool).query(
         `select c.subid, c.created_at, host(c.ip) as ip, c.country, c.region, c.city, c.isp, c.operator, c.connection_type,
                 c.campaign_id::text, cp.name as campaign, c.flow_id::text, fl.name as flow,
                 c.landing_id::text, l.name as landing, c.offer_id::text, o.name as offer,
@@ -327,7 +333,7 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
         user.role === 'admin' ? new Set<string>() : expandHiddenMetrics(user.hidden_metrics, reg);
       // Any hidden revenue metric hides the amounts in the log too.
       const hideRevenue = [...hidden].some((k) => k.startsWith('revenue_') || k.startsWith('rev_'));
-      const rows = await deps.pool.query(
+      const rows = await (deps.reportPool ?? deps.pool).query(
         `select cv.id::text, cv.subid, cv.tid, cv.created_at, cv.click_created_at, cv.type_key, ct.name as status_name,
                 ct.revenue_bucket, cv.original_status, cv.revenue, cv.revenue_original, cv.currency_original, cv.cost_override,
                 cv.campaign_id::text, cp.name as campaign, cv.landing_id::text, l.name as landing, cv.offer_id::text, o.name as offer,

@@ -120,7 +120,13 @@ interface ExportRow {
 }
 
 /** Runs queued export jobs one at a time; returns how many finished. */
-export async function processExports(pool: pg.Pool, dataDir: string, limit = 2): Promise<number> {
+/** `readPool`: a read replica for the report itself (REPORTS_DATABASE_URL). */
+export async function processExports(
+  pool: pg.Pool,
+  dataDir: string,
+  limit = 2,
+  readPool: pg.Pool = pool,
+): Promise<number> {
   let done = 0;
   for (let i = 0; i < limit; i++) {
     const claimed = await pool.query<ExportRow>(
@@ -139,7 +145,7 @@ export async function processExports(pool: pg.Pool, dataDir: string, limit = 2):
       const reg = await loadMetricRegistry(pool);
       const def = job.definition;
       const res = await runReport(
-        pool,
+        readPool,
         reg,
         def.report,
         { campaigns: def.campaigns, hidden: new Set(def.hidden) },

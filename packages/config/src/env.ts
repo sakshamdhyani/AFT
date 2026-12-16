@@ -5,6 +5,8 @@ import { z } from 'zod';
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().url().default('postgres://aft:aft@127.0.0.1:5432/aft'),
+  /** Optional read replica for reports, logs and exports (a few seconds of lag is fine there). */
+  REPORTS_DATABASE_URL: z.string().url().optional(),
   REDIS_URL: z.string().url().default('redis://127.0.0.1:6379/0'),
   APP_SECRET: z.string().min(32).optional(),
   ENCRYPTION_KEY: z.string().min(32).optional(),

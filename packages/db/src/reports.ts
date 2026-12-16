@@ -306,11 +306,14 @@ export async function runReport(
     await client.query(
       `set local statement_timeout = ${Math.max(1000, Math.floor(opts.timeoutMs ?? 60_000))}`,
     );
-    const list = await client.query(q.list, q.params);
-    const totals = q.totals && !opts.noTotals ? await client.query(q.totals, q.params) : { rows: [{}] };
+    const withTotals = !!q.totals && !opts.noTotals;
+    const res = await client.query(withTotals ? q.combined : q.list, q.params);
     await client.query('commit');
-    const total = Number(list.rows[0]?.__total ?? 0);
-    const rows = list.rows.map((r: Record<string, unknown>) => {
+    const pageRows = res.rows.filter(
+      (r: Record<string, unknown>) => r.__total !== null && r.__total !== undefined,
+    );
+    const total = Number(pageRows[0]?.__total ?? 0);
+    const rows = pageRows.map((r: Record<string, unknown>) => {
       const out: Record<string, unknown> = {};
       def.groupings.forEach((g, i) => {
         out[g] = r[`g${i}`] ?? null;
@@ -319,9 +322,9 @@ export async function runReport(
       for (const m of def.metrics) out[m] = r[`m_${m}`] ?? null;
       return out;
     });
-    const t = (totals.rows[0] ?? {}) as Record<string, unknown>;
+    const t = (withTotals ? (res.rows[0] ?? {}) : {}) as Record<string, unknown>;
     const tot: Record<string, unknown> = {};
-    for (const m of def.metrics) tot[m] = t[`m_${m}`] ?? null;
+    for (const m of def.metrics) tot[m] = t[`t_m_${m}`] ?? null;
     return { rows, totals: tot, total, source: q.source };
   } catch (e) {
     await client.query('rollback').catch(() => undefined);
@@ -336,6 +339,8 @@ export async function runReport(
 export interface BuiltReport {
   list: string;
   totals: string | null;
+  /** list and totals in one query. */
+  combined: string;
   params: unknown[];
   source: 'rollup' | 'raw';
 }
@@ -392,19 +397,25 @@ export function buildReportSql(
     if (scopeP) cWhere.push(`c.campaign_id = any(${scopeP}::bigint[])`);
     for (const f of dimFilters) cWhere.push(dimCond(rawDim(f.field, tz, false, 'c.created_at'), f));
     const cDims = def.groupings.map((g, i) => `${rawDim(g, tz, false, 'c.created_at')} as g${i}`);
-    const clickRows = `select ${cDims.join(', ')},
-        1::bigint as clicks, c.is_unique_campaign::int as uniq_campaign, c.is_unique_flow::int as uniq_flow,
-        c.is_unique_global::int as uniq_global, c.is_bot::int as bots, c.is_proxy::int as proxies,
-        c.is_empty_referrer::int as empty_referrers, c.lp_viewed::int as lp_views,
-        (c.lp_clicked_at is not null)::int as lp_clicks, c.cost,
-        '{}'::jsonb as conv,
-        case when o.id is null then '{}'::jsonb else jsonb_build_object('cpc',
-          o.payout * case when upper(o.currency) = coalesce((select upper(value #>> '{}') from settings where key = 'main.currency'), 'USD')
-                          then 1 else coalesce(er.rate_to_base, 0) end) end as revenue
+    const gList = def.groupings.map((_, i) => `g${i}`).join(', ');
+    // Clicks are summed per group before the union: plain sums run in parallel and the jsonb
+    // metric maps are built once per group instead of once per click.
+    const clickRows = `select ${gList}, count(*)::bigint as clicks, sum(uc)::bigint as uniq_campaign,
+        sum(uf)::bigint as uniq_flow, sum(ug)::bigint as uniq_global, sum(bot)::bigint as bots,
+        sum(px)::bigint as proxies, sum(er0)::bigint as empty_referrers, sum(lv)::bigint as lp_views,
+        sum(lc)::bigint as lp_clicks, sum(cost) as cost, '{}'::jsonb as conv,
+        case when count(cpc) = 0 then '{}'::jsonb else jsonb_build_object('cpc', sum(cpc)) end as revenue
+      from (select ${cDims.join(', ')},
+        c.is_unique_campaign::int as uc, c.is_unique_flow::int as uf, c.is_unique_global::int as ug,
+        c.is_bot::int as bot, c.is_proxy::int as px, c.is_empty_referrer::int as er0, c.lp_viewed::int as lv,
+        (c.lp_clicked_at is not null)::int as lc, c.cost,
+        o.payout * case when upper(o.currency) = coalesce((select upper(value #>> '{}') from settings where key = 'main.currency'), 'USD')
+                        then 1 else coalesce(er.rate_to_base, 0) end as cpc
       from clicks c
       left join offers o on o.id = c.offer_id and o.payout_type = 'cpc' and o.payout <> 0
       left join exchange_rates er on er.currency = upper(o.currency)
-      where ${cWhere.join(' and ')}`;
+      where ${cWhere.join(' and ')}) x
+      group by ${gList}`;
     // Conversion rows, at the conversion time or the click time.
     const tCol = def.conversion_date === 'click' ? 'cv.click_created_at' : 'cv.created_at';
     const vWhere = ['true'];
@@ -416,12 +427,13 @@ export function buildReportSql(
     if (scopeP) vWhere.push(`cv.campaign_id = any(${scopeP}::bigint[])`);
     for (const f of dimFilters) vWhere.push(dimCond(rawDim(f.field, tz, true, tCol), f));
     const vDims = def.groupings.map((g, i) => `${rawDim(g, tz, true, tCol)} as g${i}`);
-    const convRows = `select ${vDims.join(', ')},
-        0::bigint, 0, 0, 0, 0, 0, 0, 0, 0, 0::numeric,
-        jsonb_build_object(cv.type_key, 1), jsonb_build_object(cv.type_key, cv.revenue)
+    const convRows = `select ${gList}, 0::bigint, 0, 0, 0, 0, 0, 0, 0, 0, 0::numeric,
+        jsonb_build_object(k, count(*)), jsonb_build_object(k, sum(r))
+      from (select ${vDims.join(', ')}, cv.type_key as k, cv.revenue as r
       from conversions cv
       left join clicks c on c.created_at = cv.click_created_at and c.subid = cv.subid
-      where ${vWhere.join(' and ')}`;
+      where ${vWhere.join(' and ')}) y
+      group by ${gList}, k`;
     src = `${clickRows} union all ${convRows}`;
   }
 
@@ -473,5 +485,11 @@ export function buildReportSql(
   const cte = `with src as (${src}), agg as (${aggSql}), res as (${res}), f as (select * from res where ${mWhere})`;
   const list = `${cte} select *, count(*) over() as __total from f order by ${order.join(', ')} limit ${perPage} offset ${(page - 1) * perPage}`;
   const totals = `${cte}, t as (${aggTotals}) select ${allMetrics.map((m) => `${metricSql(m, 't')} as ${ident(`m_${m}`)}`).join(', ')} from t`;
-  return { list, totals, params, source: rollup ? 'rollup' : 'raw' };
+  // Page and totals from one pass over the data (f is materialized once). No page rows still
+  // returns the totals, with __total null.
+  const combined = `${cte}, t as (${aggTotals}),
+    tm as (select ${allMetrics.map((m) => `${metricSql(m, 't')} as ${ident(`t_m_${m}`)}`).join(', ')} from t),
+    pg as (select *, count(*) over() as __total from f order by ${order.join(', ')} limit ${perPage} offset ${(page - 1) * perPage})
+    select pg.*, tm.* from tm left join pg on true order by ${order.join(', ')}`;
+  return { list, totals, combined, params, source: rollup ? 'rollup' : 'raw' };
 }
