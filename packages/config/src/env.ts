@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DATABASE_URL: z.string().url().default('postgres://aft:aft@127.0.0.1:5432/aft'),
+  REDIS_URL: z.string().url().default('redis://127.0.0.1:6379/0'),
+  APP_SECRET: z.string().min(32).optional(),
+  ENCRYPTION_KEY: z.string().min(32).optional(),
+  PUBLIC_IP: z.string().optional(),
+  ADMIN_PATH: z.string().startsWith('/').default('/admin'),
+  DATA_DIR: z.string().default('./data'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  API_HOST: z.string().default('127.0.0.1'),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  ROUTER_HOST: z.string().default('127.0.0.1'),
+  ROUTER_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Parse and validate environment variables. Throws with a readable list of problems. */
+export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
+  const cleaned = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ''));
+  const result = envSchema.safeParse(cleaned);
+  if (!result.success) {
+    const lines = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+    throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  const env = result.data;
+  if (env.NODE_ENV === 'production') {
+    const missing = (['APP_SECRET', 'ENCRYPTION_KEY'] as const).filter((k) => !env[k]);
+    if (missing.length) throw new Error(`Missing required production settings: ${missing.join(', ')}`);
+  }
+  return env;
+}
+
+let cached: Env | undefined;
+
+/** Lazily parsed, process-wide env. */
+export function env(): Env {
+  cached ??= parseEnv();
+  return cached;
+}

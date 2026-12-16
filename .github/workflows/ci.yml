@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# No Docker: PostgreSQL ships with the Ubuntu runner and Redis is installed from apt.
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      TEST_DATABASE_URL: postgres://aft:aft@127.0.0.1:5432/aft_test
+      DATABASE_URL: postgres://aft:aft@127.0.0.1:5432/aft_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Start native PostgreSQL and Redis
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "create role aft login password 'aft'"
+          sudo -u postgres createdb -O aft aft_test
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
+          sudo systemctl start redis-server
+          redis-cli ping
+
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - name: Migrate and seed (CLI)
+        run: npm run db:migrate && npm run db:seed

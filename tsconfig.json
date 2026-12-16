@@ -1,0 +1,13 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/config" },
+    { "path": "packages/shared" },
+    { "path": "packages/db" },
+    { "path": "packages/engine" },
+    { "path": "packages/geo" },
+    { "path": "apps/api" },
+    { "path": "apps/router" },
+    { "path": "apps/worker" }
+  ]
+}

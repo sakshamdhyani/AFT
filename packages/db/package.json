@@ -1,0 +1,28 @@
+{
+  "name": "@aft/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@aft/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "migrate": "tsx --conditions=@aft/source --env-file-if-exists=../../.env src/cli.ts migrate",
+    "seed": "tsx --conditions=@aft/source --env-file-if-exists=../../.env src/cli.ts seed",
+    "reset": "tsx --conditions=@aft/source --env-file-if-exists=../../.env src/cli.ts reset"
+  },
+  "dependencies": {
+    "@aft/config": "*",
+    "@aft/shared": "*",
+    "ioredis": "^6.2.0",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.6"
+  }
+}

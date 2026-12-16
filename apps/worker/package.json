@@ -1,0 +1,15 @@
+{
+  "name": "@aft/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@aft/source --env-file-if-exists=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@aft/config": "*",
+    "@aft/db": "*",
+    "@aft/shared": "*"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "aft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AFT: self-hosted ad tracker (campaigns, flows, offers, landings, postbacks, reports).",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "npm run dev -w @aft/api",
+    "dev:router": "npm run dev -w @aft/router",
+    "dev:worker": "npm run dev -w @aft/worker",
+    "dev:web": "npm run dev -w @aft/web",
+    "build": "tsc -b && npm run build -w @aft/web",
+    "typecheck": "tsc -b",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:migrate": "npm run migrate -w @aft/db",
+    "db:seed": "npm run seed -w @aft/db",
+    "db:reset": "npm run reset -w @aft/db",
+    "check:services": "node scripts/check-services.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@^4.71.1",
+    "vite": "^7.3.8"
+  }
+}

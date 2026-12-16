@@ -1,0 +1,53 @@
+/* Design tokens: dark theme (docs/build/10-frontend.md §3). */
+:root {
+  --bg: #1e1e1e;
+  --panel: #262626;
+  --panel-2: #2d2d2d;
+  --border: #333;
+  --border-strong: #444;
+  --text: #e6e6e6;
+  --text-muted: #9a9a9a;
+  --text-dim: #6b6b6b;
+  --primary: #4cc15a;
+  --primary-hover: #43ad50;
+  --primary-text: #0f1a10;
+  --link: #3b9cff;
+  --danger: #e5484d;
+  --warning: #f5a524;
+  --success: #4cc15a;
+  --positive: #4cc15a;
+  --negative: #e5484d;
+  --tile-clicks: #2f6fde;
+  --tile-uc: #7c4ddb;
+  --tile-conv: #c2185b;
+  --tile-cost: #8a8f2a;
+  --tile-revenue: #e07b25;
+  --tile-profit: #1f9e8f;
+  --tile-roi: #1aa6c8;
+  --radius: 4px;
+  --font: 'Inter', system-ui, sans-serif;
+  --fs-table: 13px;
+  --row-h: 32px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+}
+
+a {
+  color: var(--link);
+}
