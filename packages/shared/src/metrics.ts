@@ -136,7 +136,7 @@ function baseMetrics(types: ConversionTypeInfo[]): MetricDef[] {
     n('lp_views', 'LP views', sumCol('lp_views')),
     n('lp_clicks', 'LP clicks', sumCol('lp_clicks')),
     n('conversions', 'Conv.', sumOf(safe.filter((t) => t.in_conversions).map((t) => sumConv(t.key)))),
-    m('cost', 'Cost', sumCol('cost'), 4),
+    m('cost', 'Cost', sumCol('cost'), 2),
     m('revenue_all', 'Revenue (all)', sumOf(safe.filter((t) => t.in_revenue).map((t) => sumRev(t.key)))),
     ...BUCKETS.map((b) =>
       m(

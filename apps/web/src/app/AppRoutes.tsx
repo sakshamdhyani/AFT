@@ -5,6 +5,13 @@ import { SetupPage } from '../features/setup/SetupPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { PlaceholderPage } from '../features/placeholder/PlaceholderPage';
+import { TrafficSourcesPage } from '../features/catalogue/TrafficSources';
+import { AffiliateNetworksPage } from '../features/catalogue/AffiliateNetworks';
+import { OffersPage } from '../features/catalogue/Offers';
+import { LandingsPage } from '../features/catalogue/Landings';
+import { ArchivePage } from '../features/maintenance/ArchivePage';
+import { UiKitPage } from '../features/uikit/UiKitPage';
+import type { Section } from '../api/types';
 import { Layout } from './Layout';
 import { NAV, visibleNav } from './nav';
 
@@ -15,16 +22,58 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
   return me.user.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
 }
 
+/** Members without access to a section are sent home. */
+function SectionGuard({ section, children }: { section: Section; children: React.ReactNode }) {
+  const me = useCurrentUser();
+  const level = me.permissions.find((p) => p.section === section)?.level ?? 'none';
+  return me.user.role === 'admin' || level !== 'none' ? children : <Navigate to="/" replace />;
+}
+
+const BUILT: Record<string, React.ReactNode> = {
+  '/landings': (
+    <SectionGuard section="landings">
+      <LandingsPage />
+    </SectionGuard>
+  ),
+  '/affiliate_networks': (
+    <SectionGuard section="networks">
+      <AffiliateNetworksPage />
+    </SectionGuard>
+  ),
+  '/offers': (
+    <SectionGuard section="offers">
+      <OffersPage />
+    </SectionGuard>
+  ),
+  '/traffic_sources': (
+    <SectionGuard section="sources">
+      <TrafficSourcesPage />
+    </SectionGuard>
+  ),
+  '/maintenance/archive': (
+    <AdminOnly>
+      <ArchivePage />
+    </AdminOnly>
+  ),
+  '/ui-kit': (
+    <AdminOnly>
+      <UiKitPage />
+    </AdminOnly>
+  ),
+};
+
 function Home() {
   const me = useCurrentUser();
   return <Navigate to={visibleNav(me)[0]?.path ?? '/profile'} replace />;
 }
 
 export function AppRoutes() {
-  const placeholders = NAV.filter((n) => n.path !== '/users').flatMap((n) => [
-    { path: n.path, title: n.label, phase: n.phase },
-    ...(n.children ?? []).map((c) => ({ path: c.path, title: c.label, phase: n.phase })),
-  ]);
+  const placeholders = NAV.filter((n) => n.path !== '/users')
+    .flatMap((n) => [
+      { path: n.path, title: n.label, phase: n.phase },
+      ...(n.children ?? []).map((c) => ({ path: c.path, title: c.label, phase: n.phase })),
+    ])
+    .filter((p) => !(p.path in BUILT));
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -40,6 +89,9 @@ export function AppRoutes() {
           }
         />
         <Route path="/profile" element={<ProfilePage />} />
+        {Object.entries(BUILT).map(([path, el]) => (
+          <Route key={path} path={path} element={el} />
+        ))}
         {placeholders.map((p) => (
           <Route key={p.path} path={p.path} element={<PlaceholderPage title={p.title} phase={p.phase} />} />
         ))}

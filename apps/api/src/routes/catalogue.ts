@@ -5,9 +5,11 @@ import {
   AFFILIATE_NETWORK_TEMPLATES,
   expandHiddenMetrics,
   FIXED_PARAMS,
+  scope,
   SUB_ID_COUNT,
   TRAFFIC_SOURCE_TEMPLATES,
 } from '@aft/shared';
+import { ForbiddenError } from '@aft/config';
 import type { AppDeps } from '../deps.js';
 import { requireAuth, requireUser } from '../auth/plugin.js';
 import { affiliateNetworks } from '../entities/defs.js';
@@ -107,22 +109,36 @@ export const catalogueRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
     },
   );
 
+  const postbackUrl = async (req: FastifyRequest) => {
+    const key = await getSetting(deps, 'postback.key', '');
+    const base = `${origin(req)}/${key}/postback`;
+    return {
+      url: `${base}?subid={subid}&status={status}&payout={payout}`,
+      base,
+      params: {
+        subid: 'Click ID (sub ID) sent to the network',
+        status: 'Conversion status',
+        payout: 'Payout',
+      },
+    };
+  };
+
+  // Same URL for every network; this form is used by the create modal before an id exists.
+  r.get(
+    '/affiliate-networks/postback-url',
+    { preValidation: requireAuth, schema: { tags: ['affiliate-networks'] } },
+    async (req) => {
+      if (scope(requireUser(req), 'networks').kind === 'none') throw new ForbiddenError();
+      return postbackUrl(req);
+    },
+  );
+
   r.get(
     '/affiliate-networks/:id/postback-url',
     { preValidation: requireAuth, schema: { tags: ['affiliate-networks'], params: idParam } },
     async (req) => {
       await loadEntity(deps, affiliateNetworks, req.params.id, requireUser(req));
-      const key = await getSetting(deps, 'postback.key', '');
-      const base = `${origin(req)}/${key}/postback`;
-      return {
-        url: `${base}?subid={subid}&status={status}&payout={payout}`,
-        base,
-        params: {
-          subid: 'Click ID (sub ID) sent to the network',
-          status: 'Conversion status',
-          payout: 'Payout',
-        },
-      };
+      return postbackUrl(req);
     },
   );
 };

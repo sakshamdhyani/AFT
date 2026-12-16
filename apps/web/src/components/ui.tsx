@@ -42,7 +42,7 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} � AFT`;
+    document.title = `${title} \u00b7 AFT`;
   }, [title]);
   return (
     <div className="page-header">

@@ -1,5 +1,6 @@
 /* Design tokens: dark theme (docs/build/10-frontend.md §3). */
 :root {
+  color-scheme: dark;
   --bg: #1e1e1e;
   --panel: #262626;
   --panel-2: #2d2d2d;
