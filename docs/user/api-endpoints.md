@@ -4,6 +4,20 @@ Generated from the OpenAPI document (`/openapi.json` on your server) by `scripts
 Every path is under `/admin/api/v1`. Body fields marked * are required. See [api.md](api.md) for
 authentication, errors and paging.
 
+## Adset rules
+
+| Method | Path | What it does | Query | Body |
+|---|---|---|---|---|
+| GET | `/adset-rule-actions` | List or read adset rule actions | `campaign_id`, `status`, `q`, `from`, `to`, `page`, `limit` |  |
+| GET | `/campaigns/{id}/adset-rules` | List or read adset rules |  |  |
+| PUT | `/campaigns/{id}/adset-rules` | Replace adset rules |  | `integration_account_id`*, `cpl_limit`, `cost_limit`, `time_window`, `lead_types`, `adset_param`, `enabled` |
+| DELETE | `/campaigns/{id}/adset-rules` | Delete adset rules |  |  |
+| POST | `/campaigns/{id}/adset-rules/adsets/{adsetId}/resume` | Create or run: resume |  |  |
+| POST | `/campaigns/{id}/adset-rules/run` | Create or run: run |  |  |
+| GET | `/settings/rules` | List or read rules |  |  |
+| PUT | `/settings/rules` | Replace rules |  | `enabled`*, `interval_min`*, `telegram_chat_id`*, `telegram_bot_token` |
+| POST | `/settings/rules/test-telegram` | Create or run: test telegram |  |  |
+
 ## Affiliate networks
 
 | Method | Path | What it does | Query | Body |

@@ -8,6 +8,12 @@
   the divider between the campaign details and the flows in the campaign editor (arrow keys work on
   the divider too). Widths are kept per table in the browser; double-click a border to reset it, or
   use Reset column widths in the user menu to reset them all.
+- Ad set rules: each campaign can set CPL_LIMIT and COST_LIMIT for its Facebook ad sets. Every 20
+  minutes (configurable), AFT reads spend per ad set, counts leads from postbacks, and pauses an ad
+  set when spend reaches COST_LIMIT and cost per lead reaches CPL_LIMIT (no leads counts as
+  reached). Paused ad sets stay paused until an admin turns them back on.
+- Telegram alerts for ad set rules through one bot (Settings → Rules and alerts), and an action log
+  (Maintenance → Ad set rule actions).
 
 ## 1.0.0 (2026-12-17)
 
