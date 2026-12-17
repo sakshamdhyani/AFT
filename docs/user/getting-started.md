@@ -16,6 +16,9 @@ installs the latest AFT release, starts it and prints a one-time link:
 http://203.0.113.10/admin/setup?token=...
 ```
 
+Full requirements, what the installer does, installing on a server that already ran other apps,
+and troubleshooting: [Install and requirements](../INSTALL.md).
+
 Useful flags: `--public-ip` when the server has several addresses, `--data-dir` to keep landing
 pages and backups elsewhere, `--staging` to test certificates against Let's Encrypt staging.
 

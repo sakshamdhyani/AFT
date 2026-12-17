@@ -6,6 +6,7 @@ a click router with flows and filters, conversion postbacks, reports, domains wi
 Stack: React (admin UI), Node.js + TypeScript (api, click router, worker), PostgreSQL, Redis. **No Docker**:
 every service runs natively, in development and in production.
 
+- **Install and requirements**: [`docs/INSTALL.md`](docs/INSTALL.md) (server requirements, install, upgrade, backup, troubleshooting, local setup)
 - **User guide**: [`docs/user/`](docs/user/README.md) (getting started, each section, API)
 - Specs and build docs: [`docs/`](docs/) (start with [`docs/build/00-README.md`](docs/build/00-README.md))
 - Phase plan and status: [`docs/AFT-Phase-Tracker.md`](docs/AFT-Phase-Tracker.md)
@@ -84,6 +85,8 @@ Flags: `--version`, `--data-dir`, `--public-ip`, `--staging`, `--no-firewall`, `
 On the server, `aft status`, `aft logs`, `aft backup`, `aft restore FILE` and `aft setup-token` cover daily work.
 `sudo aft update` (or Maintenance → Update AFT) installs the latest release: it backs up, migrates, restarts, and
 goes back to the previous release by itself if the new one is not healthy within 2 minutes.
+
+Full guide, including requirements, servers that ran other apps, and troubleshooting: [`docs/INSTALL.md`](docs/INSTALL.md).
 
 Releases: push a tag like `v1.0.0`; the Release workflow builds `aft-1.0.0.tar.gz` with
 `node scripts/build-release.mjs` and publishes it.

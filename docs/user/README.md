@@ -6,6 +6,7 @@ conversions from affiliate networks by postback, and shows profit in reports.
 
 | Guide | What it covers |
 |---|---|
+| [Install and requirements](../INSTALL.md) | Server requirements, installer, upgrades, backups, troubleshooting, local setup |
 | [Getting started](getting-started.md) | Install, first administrator, domain, first campaign, test click and conversion |
 | [Campaigns and flows](campaigns.md) | Campaign settings, flows, filters, rotation, costs, uniqueness, tracking methods |
 | [Offers, landings, networks and sources](catalogue.md) | The catalogue: what each entity is and its fields |
