@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 (2026-12-17)
+
+### Fixed
+
+- Subids are now guaranteed unique instead of almost always unique. The last 8 characters were 40
+  random bits; they are now a 6-bit router number (`AFT_ROUTER_ID`, 0-63, default 0) and a 34-bit
+  counter that goes up by one per click. A router waits for the next second before it starts, so a
+  restart never reuses a second. Format, length and the time prefix are unchanged, so existing
+  subids and postbacks keep working. Routers that run side by side need different `AFT_ROUTER_ID`
+  values; a single server needs no change.
+
 ## 1.1.0 (2026-12-17)
 
 ### Installer
