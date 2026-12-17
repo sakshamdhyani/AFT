@@ -17,12 +17,27 @@ export async function loadRates(pool: pg.Pool | pg.PoolClient, maxAgeMs = 60_000
   const r = await pool.query<{ currency: string; rate_to_base: string }>(
     'select currency, rate_to_base from exchange_rates',
   );
+  const m = await pool.query<{ value: unknown }>(`select value from settings where key = 'rates.manual'`);
   const value: Rates = {
     base: (s.rows[0]?.value ?? 'USD').toUpperCase(),
     rates: new Map(r.rows.map((x) => [x.currency.trim().toUpperCase(), Number(x.rate_to_base)])),
   };
+  // Manual rates cover currencies the ECB does not publish (VND, AED…) and win over fetched ones.
+  for (const [cur, rate] of Object.entries(manualRates(m.rows[0]?.value)))
+    if (cur !== value.base) value.rates.set(cur, rate);
   cache = { at: Date.now(), value };
   return value;
+}
+
+/** Valid entries of settings `rates.manual`: { "VND": 0.0000393 } = base units per 1 VND. */
+export function manualRates(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    const cur = k.trim().toUpperCase();
+    if (/^[A-Z]{3}$/.test(cur) && typeof n === 'number' && Number.isFinite(n) && n > 0) out[cur] = n;
+  }
+  return out;
 }
 
 export function clearRatesCache(): void {

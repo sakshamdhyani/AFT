@@ -40,6 +40,8 @@ interface Adset {
   adset_name: string;
   effective_status: string;
   spend: number;
+  spend_base: number;
+  base_currency: string | null;
   leads: number;
   cpl: number | null;
   currency: string | null;
@@ -50,6 +52,7 @@ interface Adset {
 
 interface RulesInfo {
   rule: Rule | null;
+  base_currency: string;
   accounts: { id: string; name: string; state: string; covers: boolean }[];
   conversion_types: { key: string; name: string }[];
   adsets: Adset[];
@@ -191,14 +194,15 @@ export function CampaignAdsetRules({ campaignId, isAdmin }: { campaignId: string
     }
   };
 
-  const currency = d.adsets[0]?.currency ?? '';
+  const currency = d.base_currency;
   const saved = d.rule;
   return (
     <div className="adset-rules">
       <p className="muted small">
         AFT pauses an ad set when its spend reaches COST_LIMIT <strong>and</strong> its cost per lead reaches
         CPL_LIMIT. With no leads, CPL counts as reached once there is spend. Leave one limit empty to use only
-        the other. A paused ad set stays paused until an admin turns it back on.
+        the other. Limits are in AFT's base currency ({currency}); spend from ad accounts in other currencies
+        is converted first. A paused ad set stays paused until an admin turns it back on.
       </p>
       <section className="form-section">
         <Field label="Facebook account" error={errors.integration_account_id}>
@@ -328,9 +332,9 @@ export function CampaignAdsetRules({ campaignId, isAdmin }: { campaignId: string
                 <tr>
                   <th>Ad set</th>
                   <th>Status</th>
-                  <th className="num">Spend</th>
+                  <th className="num">Spend ({currency})</th>
                   <th className="num">Leads</th>
-                  <th className="num">CPL</th>
+                  <th className="num">CPL ({currency})</th>
                   <th />
                 </tr>
               </thead>
@@ -338,7 +342,7 @@ export function CampaignAdsetRules({ campaignId, isAdmin }: { campaignId: string
                 {d.adsets.map((a) => {
                   const over =
                     a.spend > 0 &&
-                    (saved.cost_limit == null || a.spend >= saved.cost_limit) &&
+                    (saved.cost_limit == null || a.spend_base >= saved.cost_limit) &&
                     (saved.cpl_limit == null || a.cpl == null || a.cpl >= saved.cpl_limit);
                   return (
                     <tr key={a.adset_id}>
@@ -350,9 +354,14 @@ export function CampaignAdsetRules({ campaignId, isAdmin }: { campaignId: string
                         {a.effective_status.replace(/_/g, ' ').toLowerCase() || 'unknown'}
                       </td>
                       <td
-                        className={`num${saved.cost_limit != null && a.spend >= saved.cost_limit ? ' text-danger' : ''}`}
+                        className={`num${saved.cost_limit != null && a.spend_base >= saved.cost_limit ? ' text-danger' : ''}`}
                       >
-                        {money(a.spend, null)}
+                        {money(a.spend_base, null)}
+                        {a.currency && a.currency !== a.base_currency && (
+                          <div className="muted">
+                            {a.spend.toLocaleString('en-US', { maximumFractionDigits: 2 })} {a.currency}
+                          </div>
+                        )}
                       </td>
                       <td className="num">{a.leads}</td>
                       <td

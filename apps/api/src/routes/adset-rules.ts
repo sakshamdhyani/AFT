@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { encryptionKey, encryptText, NotFoundError, ValidationError } from '@aft/config';
 import {
   ADSET_PARAMS,
+  clearRatesCache,
+  loadRates,
   loadRulesSettings,
+  manualRates,
   RULE_SELECT,
   RULE_WINDOWS,
   resumeAdset,
@@ -43,6 +46,10 @@ const ruleBody = z
 const settingsBody = z.object({
   enabled: z.boolean(),
   interval_min: z.number().int().min(5).max(1440),
+  /** Base-currency units per 1 unit, for currencies the ECB does not publish (VND…). Absent keeps them. */
+  manual_rates: z
+    .record(z.string().regex(/^[A-Za-z]{3}$/, 'A 3-letter currency code'), z.number().positive().max(1e9))
+    .optional(),
   telegram_chat_id: z
     .string()
     .trim()
@@ -110,28 +117,33 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
             fb_campaign_id: string;
             effective_status: string;
             spend: string;
+            spend_base: string;
             leads: number;
             currency: string | null;
+            base_currency: string | null;
             window_from: string;
             window_to: string;
             synced_at: Date;
           }>(
-            `select adset_id, adset_name, fb_campaign_id, effective_status, spend::text, leads, currency,
-               window_from::text, window_to::text, synced_at
+            `select adset_id, adset_name, fb_campaign_id, effective_status, spend::text, spend_base::text, leads, currency,
+               base_currency, window_from::text, window_to::text, synced_at
              from adset_stats where rule_id = $1 order by spend desc, adset_id`,
             [rule.id],
           )
         : { rows: [] };
+      const rates = await loadRates(deps.pool);
       return {
         rule: rule ? ruleOut(rule) : null,
+        base_currency: rates.base,
         accounts: accounts.rows,
         conversion_types: types.rows,
         adsets: stats.rows.map((s) => {
-          const spend = Number(s.spend);
+          const spendBase = Number(s.spend_base);
           return {
             ...s,
-            spend,
-            cpl: s.leads > 0 ? spend / s.leads : null,
+            spend: Number(s.spend),
+            spend_base: spendBase,
+            cpl: s.leads > 0 ? spendBase / s.leads : null,
             synced_at: iso(s.synced_at),
           };
         }),
@@ -308,7 +320,8 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
       );
       const rows = await deps.pool.query(
         `select a.id::text, a.created_at, a.campaign_id::text, coalesce(c.name, '#' || a.campaign_id) as campaign_name,
-           a.adset_id, a.adset_name, a.action_day::text, a.time_window, a.spend::float8 as spend, a.leads,
+           a.adset_id, a.adset_name, a.action_day::text, a.time_window, a.spend::float8 as spend,
+           a.spend_base::float8 as spend_base, a.base_currency, a.leads,
            a.cpl::float8 as cpl, a.cpl_limit::float8 as cpl_limit, a.cost_limit::float8 as cost_limit, a.currency,
            a.status, a.error, a.alert_status, a.alert_error, u.login as user_login
          from adset_rule_actions a left join campaigns c on c.id = a.campaign_id left join users u on u.id = a.user_id
@@ -327,6 +340,14 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
 
   const settingsOut = async () => {
     const s = await loadRulesSettings(deps.pool);
+    clearRatesCache();
+    const rates = await loadRates(deps.pool);
+    const m = await deps.pool.query<{ value: unknown }>(
+      `select value from settings where key = 'rates.manual'`,
+    );
+    const fetched = await deps.pool.query<{ currency: string }>(
+      'select trim(currency) as currency from exchange_rates order by 1',
+    );
     return {
       enabled: s.enabled,
       interval_min: s.interval_min,
@@ -335,6 +356,9 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
       telegram_token_set: !!s.telegram_bot_token,
       telegram_token_readable:
         !s.telegram_bot_token || !!telegramTarget({ ...s, telegram_chat_id: 'x' }, key()),
+      base_currency: rates.base,
+      manual_rates: manualRates(m.rows[0]?.value),
+      fetched_currencies: fetched.rows.map((x) => x.currency),
     };
   };
 
@@ -349,6 +373,16 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
       await setSetting(deps.pool, 'rules.enabled', b.enabled);
       await setSetting(deps.pool, 'rules.interval_min', b.interval_min);
       await setSetting(deps.pool, 'telegram.chat_id', b.telegram_chat_id);
+      if (b.manual_rates) {
+        const base = (await loadRates(deps.pool, 0)).base;
+        const rates = Object.fromEntries(
+          Object.entries(b.manual_rates)
+            .map(([k, v]) => [k.toUpperCase(), v] as const)
+            .filter(([k]) => k !== base),
+        );
+        await setSetting(deps.pool, 'rates.manual', rates);
+        clearRatesCache();
+      }
       if (b.telegram_bot_token === null) await setSetting(deps.pool, 'telegram.bot_token', '');
       else if (b.telegram_bot_token)
         await setSetting(deps.pool, 'telegram.bot_token', encryptText(b.telegram_bot_token, key()));

@@ -1,5 +1,7 @@
 -- Ad set rules: pause Facebook ad sets whose spend and cost per lead reach a campaign's limits,
--- and alert through Telegram. Settings keys: rules.enabled, rules.interval_min, rules.next_run_at,
+-- and alert through Telegram. Limits are in AFT's base currency (main.currency); spend is converted
+-- from the ad account's currency with exchange_rates and the manual rates in settings rates.manual.
+-- Settings keys: rules.enabled, rules.interval_min, rules.next_run_at,
 -- telegram.chat_id, telegram.bot_token (encrypted text).
 create table adset_rules (
   id                     bigint generated always as identity primary key,
@@ -25,9 +27,11 @@ create table adset_stats (
   adset_name       text not null default '',
   fb_campaign_id   text not null default '',
   effective_status text not null default '',
-  spend            numeric(18,4) not null default 0,
+  spend            numeric(18,4) not null default 0,       -- ad account currency
+  spend_base       numeric(18,4) not null default 0,       -- base currency
   leads            integer not null default 0,
   currency         char(3),
+  base_currency    char(3),
   window_from      date not null,
   window_to        date not null,
   synced_at        timestamptz not null default now(),
@@ -45,12 +49,14 @@ create table adset_rule_actions (
   adset_name             text not null default '',
   action_day             date not null,
   time_window            text not null,
-  spend                  numeric(18,4) not null default 0,
+  spend                  numeric(18,4) not null default 0,   -- ad account currency
+  spend_base             numeric(18,4) not null default 0,   -- base currency, like cpl and the limits
   leads                  integer not null default 0,
   cpl                    numeric(18,4),
   cpl_limit              numeric(18,4),
   cost_limit             numeric(18,4),
   currency               char(3),
+  base_currency          char(3),
   status                 text not null check (status in ('paused', 'failed', 'resumed')),
   error                  text,
   alert_status           text not null default 'pending' check (alert_status in ('pending', 'sent', 'failed', 'off')),

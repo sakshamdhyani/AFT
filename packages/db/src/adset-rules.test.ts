@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { adsetColumn, evaluateRule, formatAlert, windowDays } from './adset-rules.js';
+import { adsetColumn, evaluateRule, formatAlert, money, windowDays } from './adset-rules.js';
+import { manualRates, toBase } from './currency.js';
 import { readUsage } from './integrations/facebook-adsets.js';
 
 describe('evaluateRule (spend ≥ COST_LIMIT and CPL ≥ CPL_LIMIT)', () => {
@@ -64,10 +65,11 @@ describe('formatAlert', () => {
     cpl_limit: 2.5,
     cost_limit: 3,
     currency: 'USD',
+    base_currency: 'USD',
     time_window: 'today' as const,
   };
   it('names both limits and the numbers', () => {
-    const t = formatAlert({ ...base, status: 'paused', spend: 6.2, leads: 2, cpl: 3.1 });
+    const t = formatAlert({ ...base, status: 'paused', spend: 6.2, spend_base: 6.2, leads: 2, cpl: 3.1 });
     expect(t).toContain('paused ad set "US Broad" (123) in campaign Campaign A');
     expect(t).toContain(
       'Spend 6.20 USD reached the 3.00 USD limit and CPL 3.10 USD reached the 2.50 USD limit',
@@ -75,14 +77,15 @@ describe('formatAlert', () => {
     expect(t).toContain('2 leads, today');
   });
   it('explains a zero-lead pause and a failure', () => {
-    expect(formatAlert({ ...base, status: 'paused', spend: 3, leads: 0, cpl: null })).toContain(
-      'no leads, so CPL reached',
-    );
+    expect(
+      formatAlert({ ...base, status: 'paused', spend: 3, spend_base: 3, leads: 0, cpl: null }),
+    ).toContain('no leads, so CPL reached');
     expect(
       formatAlert({
         ...base,
         status: 'failed',
         spend: 3,
+        spend_base: 3,
         leads: 0,
         cpl: null,
         error: 'needs ads_management',
@@ -109,5 +112,44 @@ describe('readUsage', () => {
     });
     expect(readUsage(h)).toEqual({ pct: 80, waitMin: 7 });
     expect(readUsage(new Headers())).toEqual({ pct: 0, waitMin: 0 });
+  });
+});
+
+describe('ad accounts in other currencies', () => {
+  it('shows base-currency numbers with the account amount beside spend', () => {
+    const t = formatAlert({
+      status: 'paused',
+      campaign_name: 'VN',
+      adset_id: '9',
+      adset_name: 'HCM',
+      spend: 98_000,
+      spend_base: 3.85,
+      leads: 0,
+      cpl: null,
+      cpl_limit: 2.5,
+      cost_limit: 3,
+      currency: 'VND',
+      base_currency: 'USD',
+      time_window: 'today',
+    });
+    expect(t).toContain('Spend 3.85 USD (98,000 VND) reached the 3.00 USD limit');
+    expect(t).toContain('no leads, so CPL reached the 2.50 USD limit');
+  });
+
+  it('formats large amounts without decimals', () => {
+    expect(money(98000, 'VND')).toBe('98,000 VND');
+    expect(money(250.5, 'INR')).toBe('250.50 INR');
+  });
+
+  it('reads manual rates and converts with them', () => {
+    expect(manualRates({ vnd: 0.0000393, AED: 0.27, US: 1, XYZ: -1, EUR: 'x' })).toEqual({
+      VND: 0.0000393,
+      AED: 0.27,
+    });
+    expect(manualRates(null)).toEqual({});
+    const rates = { base: 'USD', rates: new Map([['INR', 0.012]]) };
+    expect(toBase(rates, 250, 'INR')).toBeCloseTo(3);
+    expect(toBase(rates, 98000, 'VND')).toBeNull();
+    expect(toBase(rates, 3, 'USD')).toBe(3);
   });
 });

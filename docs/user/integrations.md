@@ -36,8 +36,8 @@ campaign's **Ad set rules** tab:
 | Field | Meaning |
 |---|---|
 | Facebook account | A Facebook costs account. Its token needs `ads_read` and `ads_management`. |
-| CPL_LIMIT | Highest cost per lead, in the ad account's currency. |
-| COST_LIMIT | Spend at which the ad set is judged, in the ad account's currency. |
+| CPL_LIMIT | Highest cost per lead, in AFT's base currency. |
+| COST_LIMIT | Spend at which the ad set is judged, in AFT's base currency. |
 | Numbers from | Today (default), yesterday, the last 3 days or the last 7 days, in the ad account's time zone. |
 | Ad set ID is in | The click field the traffic source fills with the ad set ID. The Facebook template puts `{{adset.id}}` in `sub_id_1`. |
 | Conversions counted as leads | Conversion types that count as leads (lead and sale by default). |
@@ -54,6 +54,12 @@ the other.
 | Spend 6.00, 2 leads (CPL 3.00) | Paused |
 | Spend 2.60, 1 lead (CPL 2.60) | Running: spend under COST_LIMIT |
 | Spend 8.00, 4 leads (CPL 2.00) | Running: CPL under CPL_LIMIT |
+
+Ad accounts can use any currency (USD, INR, VND…). Spend is converted to AFT's base currency before
+it is compared, with the daily ECB rates. The ECB does not publish every currency (VND, for
+example), so add those under **Settings → Rules and alerts → Ad account currencies** as the value of
+one unit in the base currency. An ad account without a rate is not checked, and its rule shows the
+error. Alerts, the tab and the action log show spend in both currencies.
 
 An ad set belongs to the campaign when its ID was clicked in the last 30 days, or when its Facebook
 campaign sent clicks to the campaign (so an ad set with spend and no clicks is still covered).

@@ -11,7 +11,10 @@
 - Ad set rules: each campaign can set CPL_LIMIT and COST_LIMIT for its Facebook ad sets. Every 20
   minutes (configurable), AFT reads spend per ad set, counts leads from postbacks, and pauses an ad
   set when spend reaches COST_LIMIT and cost per lead reaches CPL_LIMIT (no leads counts as
-  reached). Paused ad sets stay paused until an admin turns them back on.
+  reached). Paused ad sets stay paused until an admin turns them back on. Limits are in the base
+  currency; spend from ad accounts in other currencies is converted first.
+- Manual exchange rates for currencies the ECB does not publish (VND…), used everywhere AFT converts
+  money.
 - Telegram alerts for ad set rules through one bot (Settings → Rules and alerts), and an action log
   (Maintenance → Ad set rule actions).
 

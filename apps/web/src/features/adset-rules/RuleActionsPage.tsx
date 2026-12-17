@@ -18,6 +18,8 @@ interface Action {
   adset_name: string;
   time_window: RuleWindow;
   spend: number;
+  spend_base: number;
+  base_currency: string | null;
   leads: number;
   cpl: number | null;
   cpl_limit: number | null;
@@ -158,7 +160,12 @@ export function RuleActionsPage() {
                   {a.error && <div className="small break">{a.error}</div>}
                 </td>
                 <td className="num">
-                  {n2(a.spend)} {a.currency ?? ''}
+                  {n2(a.spend_base)} {a.base_currency ?? a.currency ?? ''}
+                  {a.currency && a.base_currency && a.currency !== a.base_currency && (
+                    <div className="muted small">
+                      {a.spend.toLocaleString('en-US', { maximumFractionDigits: 2 })} {a.currency}
+                    </div>
+                  )}
                 </td>
                 <td className="num">{a.leads}</td>
                 <td className="num">{a.cpl == null ? (a.status === 'resumed' ? '–' : '∞') : n2(a.cpl)}</td>

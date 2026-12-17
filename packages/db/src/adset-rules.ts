@@ -9,6 +9,7 @@ import {
   type FbAdsetSpend,
 } from './integrations/facebook-adsets.js';
 import { dayInZone, integrationFetch, zonedHourToUtc } from './integrations/http.js';
+import { loadRates, toBase } from './currency.js';
 import { providerCtx, type IntegrationAccountRow, type RunOptions } from './integrations/index.js';
 import type { ProviderCtx } from './integrations/types.js';
 
@@ -117,35 +118,47 @@ export function adsetColumn(param: string, alias = 'k'): string {
   throw new Error(`Unknown ad set field ${param}`);
 }
 
-const money = (n: number, currency: string | null) => `${n.toFixed(2)} ${currency ?? ''}`.trim();
+/** 3.85 USD; whole units for currencies like VND whose amounts run large. */
+export function money(n: number, currency: string | null): string {
+  const digits = Math.abs(n) >= 1000 ? 0 : 2;
+  const s = n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${s} ${currency ?? ''}`.trim();
+}
 
 export interface AlertInput {
   status: 'paused' | 'failed';
   campaign_name: string;
   adset_id: string;
   adset_name: string;
+  /** In the ad account's currency. */
   spend: number;
+  /** In AFT's base currency, like cpl and the limits. */
+  spend_base: number;
   leads: number;
   cpl: number | null;
   cpl_limit: number | null;
   cost_limit: number | null;
   currency: string | null;
+  base_currency: string | null;
   time_window: RuleWindow;
   error?: string | null;
 }
 
 export function formatAlert(a: AlertInput): string {
   const name = a.adset_name ? `"${a.adset_name}" (${a.adset_id})` : a.adset_id;
+  const base = a.base_currency ?? a.currency;
+  const other = a.currency && base && a.currency !== base;
+  // Spend in the base currency, with the ad account's own amount when it differs.
+  const spend = `${money(a.spend_base, base)}${other ? ` (${money(a.spend, a.currency)})` : ''}`;
   const why: string[] = [];
-  if (a.cost_limit != null)
-    why.push(`spend ${money(a.spend, a.currency)} reached the ${money(a.cost_limit, a.currency)} limit`);
+  if (a.cost_limit != null) why.push(`spend ${spend} reached the ${money(a.cost_limit, base)} limit`);
   if (a.cpl_limit != null)
     why.push(
       a.cpl == null
-        ? `no leads, so CPL reached the ${money(a.cpl_limit, a.currency)} limit`
-        : `CPL ${money(a.cpl, a.currency)} reached the ${money(a.cpl_limit, a.currency)} limit`,
+        ? `no leads, so CPL reached the ${money(a.cpl_limit, base)} limit`
+        : `CPL ${money(a.cpl, base)} reached the ${money(a.cpl_limit, base)} limit`,
     );
-  const facts = `Spend ${money(a.spend, a.currency)}, ${a.leads} lead${a.leads === 1 ? '' : 's'}, ${RULE_WINDOW_LABELS[a.time_window]}.`;
+  const facts = `Spend ${spend}, ${a.leads} lead${a.leads === 1 ? '' : 's'}, ${RULE_WINDOW_LABELS[a.time_window]}.`;
   if (a.status === 'failed')
     return `AFT could not pause ad set ${name} in campaign ${a.campaign_name}: ${a.error ?? 'unknown error'}\nIt crossed its limits: ${why.join(' and ')}. ${facts}`;
   return `AFT paused ad set ${name} in campaign ${a.campaign_name}.\n${why.join(' and ').replace(/^./, (c) => c.toUpperCase())}. ${facts}\nIt stays paused until an admin turns it back on.`;
@@ -237,17 +250,20 @@ export async function sendPendingAlerts(
     adset_id: string;
     adset_name: string;
     spend: string;
+    spend_base: string;
     leads: number;
     cpl: string | null;
     cpl_limit: string | null;
     cost_limit: string | null;
     currency: string | null;
+    base_currency: string | null;
     time_window: RuleWindow;
     error: string | null;
     alert_attempts: number;
   }>(
     `select a.id::text, a.status, coalesce(c.name, '#' || a.campaign_id) as campaign_name, a.adset_id, a.adset_name,
-       a.spend::text, a.leads, a.cpl::text, a.cpl_limit::text, a.cost_limit::text, a.currency, a.time_window, a.error,
+       a.spend::text, a.spend_base::text, a.leads, a.cpl::text, a.cpl_limit::text, a.cost_limit::text, a.currency,
+       a.base_currency, a.time_window, a.error,
        a.alert_attempts
      from adset_rule_actions a left join campaigns c on c.id = a.campaign_id
      where a.alert_status = 'pending' and a.created_at > now() - interval '1 day'
@@ -270,6 +286,7 @@ export async function sendPendingAlerts(
         formatAlert({
           ...r,
           spend: Number(r.spend),
+          spend_base: Number(r.spend_base),
           cpl: num(r.cpl),
           cpl_limit: num(r.cpl_limit),
           cost_limit: num(r.cost_limit),
@@ -415,6 +432,13 @@ async function checkAccount(
   try {
     const ctx: ProviderCtx = await providerCtx(pool, account, opts);
     const info = await fbAccountInfo(ctx);
+    // Limits are in AFT's base currency; the account's spend is converted before any decision.
+    const rates = await loadRates(pool);
+    const rate = toBase(rates, 1, info.currency);
+    if (rate === null)
+      return await fail(
+        `No exchange rate from ${info.currency} to ${rates.base}: add one in Settings → Rules and alerts`,
+      );
     const today = dayInZone(opts.now ?? new Date(), info.timezone);
     const spendCache = new Map<string, FbAdsetSpend[]>();
 
@@ -449,11 +473,12 @@ async function checkAccount(
         const doneToday = new Set(handled.rows.filter((h) => h.status !== 'failed').map((h) => h.adset_id));
         const failedToday = new Set(handled.rows.filter((h) => h.status === 'failed').map((h) => h.adset_id));
 
-        const stats: { a: FbAdsetSpend; leads: number; status: string }[] = [];
+        const stats: { a: FbAdsetSpend; base: number; leads: number; status: string }[] = [];
         for (const a of mine) {
           const n = leads.get(a.adset_id) ?? 0;
+          const spendBase = Math.round(a.spend * rate * 10_000) / 10_000;
           let status = statuses.get(a.adset_id)?.effective_status ?? '';
-          const d = evaluateRule(a.spend, n, cplLimit, costLimit);
+          const d = evaluateRule(spendBase, n, cplLimit, costLimit);
           // Only ACTIVE ad sets are paused, at most once a day; an admin's resume that day wins.
           if (rule.enabled && d.pause && status === 'ACTIVE' && !doneToday.has(a.adset_id)) {
             const base = [
@@ -470,14 +495,17 @@ async function checkAccount(
               cplLimit,
               costLimit,
               info.currency,
+              spendBase,
+              rates.base,
             ];
             try {
               await fbSetAdsetStatus(ctx, a.adset_id, 'PAUSED');
               status = 'PAUSED';
               await pool.query(
                 `insert into adset_rule_actions (rule_id, campaign_id, integration_account_id, adset_id, adset_name,
-                   action_day, time_window, spend, leads, cpl, cpl_limit, cost_limit, currency, status)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'paused')
+                   action_day, time_window, spend, leads, cpl, cpl_limit, cost_limit, currency, spend_base,
+                   base_currency, status)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'paused')
                  on conflict do nothing`,
                 base,
               );
@@ -490,14 +518,15 @@ async function checkAccount(
                 failedToday.add(a.adset_id);
                 await pool.query(
                   `insert into adset_rule_actions (rule_id, campaign_id, integration_account_id, adset_id, adset_name,
-                     action_day, time_window, spend, leads, cpl, cpl_limit, cost_limit, currency, status, error)
-                   values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'failed', $14)`,
+                     action_day, time_window, spend, leads, cpl, cpl_limit, cost_limit, currency, spend_base,
+                     base_currency, status, error)
+                   values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'failed', $16)`,
                   [...base, e instanceof Error ? e.message : String(e)],
                 );
               }
             }
           }
-          stats.push({ a, leads: n, status });
+          stats.push({ a, base: spendBase, leads: n, status });
         }
 
         const client = await pool.connect();
@@ -507,10 +536,10 @@ async function checkAccount(
           if (stats.length)
             await client.query(
               `insert into adset_stats (rule_id, adset_id, adset_name, fb_campaign_id, effective_status, spend, leads,
-                 currency, window_from, window_to)
-               select $1, t.id, t.name, t.camp, t.status, t.spend, t.leads, $7, $8, $9
-               from unnest($2::text[], $3::text[], $4::text[], $5::text[], $10::numeric[], $6::int[])
-                 as t(id, name, camp, status, spend, leads)`,
+                 currency, window_from, window_to, spend_base, base_currency)
+               select $1, t.id, t.name, t.camp, t.status, t.spend, t.leads, $7, $8, $9, t.base, $12
+               from unnest($2::text[], $3::text[], $4::text[], $5::text[], $10::numeric[], $6::int[], $11::numeric[])
+                 as t(id, name, camp, status, spend, leads, base)`,
               [
                 rule.id,
                 stats.map((s) => s.a.adset_id),
@@ -522,6 +551,8 @@ async function checkAccount(
                 from,
                 to,
                 stats.map((s) => s.a.spend.toFixed(4)),
+                stats.map((s) => s.base.toFixed(4)),
+                rates.base,
               ],
             );
           await client.query(`update adset_rules set last_run_at = now(), last_error = $2 where id = $1`, [
@@ -633,15 +664,23 @@ export async function resumeAdset(
   const info = await fbAccountInfo(ctx);
   await fbSetAdsetStatus(ctx, adsetId, 'ACTIVE');
   const st = (
-    await pool.query<{ adset_name: string; spend: string; leads: number }>(
-      'select adset_name, spend::text, leads from adset_stats where rule_id = $1 and adset_id = $2',
+    await pool.query<{
+      adset_name: string;
+      spend: string;
+      spend_base: string;
+      leads: number;
+      base_currency: string | null;
+    }>(
+      `select adset_name, spend::text, spend_base::text, leads, base_currency from adset_stats
+       where rule_id = $1 and adset_id = $2`,
       [ruleId, adsetId],
     )
   ).rows[0];
   await pool.query(
     `insert into adset_rule_actions (rule_id, campaign_id, integration_account_id, adset_id, adset_name, action_day,
-       time_window, spend, leads, cpl_limit, cost_limit, currency, status, alert_status, user_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'resumed', 'off', $13)`,
+       time_window, spend, leads, cpl_limit, cost_limit, currency, status, alert_status, user_id, spend_base,
+       base_currency)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'resumed', 'off', $13, $14, $15)`,
     [
       ruleId,
       rule.campaign_id,
@@ -656,6 +695,8 @@ export async function resumeAdset(
       rule.cost_limit,
       info.currency,
       userId,
+      st?.spend_base ?? 0,
+      st?.base_currency ?? null,
     ],
   );
   await pool.query(

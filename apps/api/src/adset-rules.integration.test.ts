@@ -188,6 +188,22 @@ describe.skipIf(!url)('ad set rules api (integration)', () => {
     const stored = await deps.pool.query(`select value from settings where key = 'telegram.bot_token'`);
     expect(JSON.stringify(stored.rows[0].value)).not.toContain('ABCDEFGHIJ');
 
+    // Manual exchange rates for currencies the ECB does not publish.
+    res = await call(admin, 'PUT', '/settings/rules', {
+      enabled: true,
+      interval_min: 15,
+      telegram_chat_id: '-100200',
+      manual_rates: { vnd: 0.0000393, USD: 2 },
+    });
+    expect(res.json()).toMatchObject({ base_currency: 'USD', manual_rates: { VND: 0.0000393 } });
+    res = await call(admin, 'PUT', '/settings/rules', {
+      enabled: true,
+      interval_min: 15,
+      telegram_chat_id: '-100200',
+      manual_rates: { VND: -1 },
+    });
+    expect(res.statusCode).toBe(422);
+
     // Empty keeps the token, null removes it.
     res = await call(admin, 'PUT', '/settings/rules', {
       enabled: false,

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { encryptText } from '@aft/config';
 import { createPool } from './client.js';
+import { clearRatesCache } from './currency.js';
 import { migrate, resetSchema } from './migrate.js';
 import { seed } from './seed.js';
 import { packValues, PROVIDERS } from './integrations/index.js';
@@ -31,6 +32,7 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
   let telegram: string[] = [];
   let throttle = false;
   let failPause = false;
+  let accountCurrency = 'USD';
 
   const fakeFetch = (async (input: string | URL, init: RequestInit = {}) => {
     const u = new URL(String(input));
@@ -44,7 +46,7 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
     if (throttle) return jsonRes({ error: { message: 'User request limit reached', code: 17 } }, 400);
     const path = u.pathname.replace(/^\/v\d+\.\d+/, '');
     if (path === '/act_42' && method === 'GET')
-      return jsonRes({ currency: 'USD', timezone_name: 'America/New_York' });
+      return jsonRes({ currency: accountCurrency, timezone_name: 'America/New_York' });
     if (path === '/act_42/insights')
       return jsonRes({
         data: adsets.map((a) => ({
@@ -233,6 +235,46 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
     expect(new Date(next.rows[0].value).getTime() - before).toBeGreaterThanOrEqual(20 * 60_000 - 1000);
     const rule = await pool.query(`select last_error from adset_rules where id = $1`, [ids.rule]);
     expect(rule.rows[0].last_error).toContain('rate limit');
+  });
+
+  it('converts spend from the account currency before checking base-currency limits', async () => {
+    await pool.query(`delete from adset_rule_actions`);
+    // 98,000 VND with no leads; COST_LIMIT is 3 USD. The ECB publishes no VND rate.
+    accountCurrency = 'VND';
+    adsets = [{ id: '101', name: 'No leads', campaign_id: '900', spend: 98_000, status: 'ACTIVE' }];
+    clearRatesCache();
+    const r1 = await runRuleNow(pool, ids.rule!, opts());
+    expect(r1!.error).toContain('No exchange rate from VND to USD');
+    expect(adsets[0]!.status).toBe('ACTIVE');
+
+    // 1 VND = 0.00002 USD → 1.96 USD, under the limit.
+    await setSetting(pool, 'rates.manual', { VND: 0.00002 });
+    clearRatesCache();
+    expect((await runRuleNow(pool, ids.rule!, opts()))!.paused).toBe(0);
+    const st = await pool.query(
+      `select spend, spend_base, currency, base_currency from adset_stats where rule_id = $1`,
+      [ids.rule],
+    );
+    expect(st.rows[0]).toMatchObject({
+      spend: '98000.0000',
+      spend_base: '1.9600',
+      currency: 'VND',
+      base_currency: 'USD',
+    });
+
+    // 1 VND = 0.00004 USD → 3.92 USD: paused, alert shows both amounts.
+    await setSetting(pool, 'rates.manual', { VND: 0.00004 });
+    clearRatesCache();
+    expect((await runRuleNow(pool, ids.rule!, opts()))!.paused).toBe(1);
+    expect(telegram[0]).toContain('Spend 3.92 USD (98,000 VND) reached the 3.00 USD limit');
+    const act = await pool.query(`select spend, spend_base, currency, base_currency from adset_rule_actions`);
+    expect(act.rows[0]).toMatchObject({
+      spend: '98000.0000',
+      spend_base: '3.9200',
+      currency: 'VND',
+      base_currency: 'USD',
+    });
+    accountCurrency = 'USD';
   });
 
   it('turns off when the global switch is off', async () => {
