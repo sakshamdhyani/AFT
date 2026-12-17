@@ -18,6 +18,7 @@ import { api } from '../../api/client';
 import { errorText, fieldErrors, type Entity } from '../../api/entities';
 import { useCurrentUser } from '../../app/AppRoutes';
 import { CampaignIntegrations } from '../integrations/CampaignIntegrations';
+import { CampaignAdsetRules } from '../adset-rules/CampaignAdsetRules';
 import {
   Checkbox,
   CodeTabs,
@@ -40,11 +41,12 @@ import { FlowsPane } from './FlowsPane';
 import { SplitPane } from '../../components/SplitPane';
 import { TrafficLogDrawer } from './TrafficLogDrawer';
 
-type Tab = 'general' | 'tracking' | 'integrations' | 'parameters' | 's2s' | 'notes';
+type Tab = 'general' | 'tracking' | 'integrations' | 'adset_rules' | 'parameters' | 's2s' | 'notes';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'general', label: 'General' },
   { key: 'tracking', label: 'Tracking' },
   { key: 'integrations', label: 'Integrations' },
+  { key: 'adset_rules', label: 'Ad set rules' },
   { key: 'parameters', label: 'Parameters' },
   { key: 's2s', label: 'S2S postbacks' },
   { key: 'notes', label: 'Notes' },
@@ -501,6 +503,9 @@ export function CampaignEditorPage() {
                       campaignId={isNew ? null : id!}
                       isAdmin={me.user.role === 'admin'}
                     />
+                  )}
+                  {tab === 'adset_rules' && (
+                    <CampaignAdsetRules campaignId={isNew ? null : id!} isAdmin={me.user.role === 'admin'} />
                   )}
                   {tab === 'parameters' && templates.data && (
                     <>

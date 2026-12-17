@@ -75,6 +75,7 @@ export const NAV: NavItem[] = [
       { label: 'Custom metrics', path: '/settings/custom_metrics' },
       { label: 'Conversion types', path: '/settings/conversion_types' },
       { label: 'Geo DBs', path: '/settings/geo_dbs' },
+      { label: 'Rules and alerts', path: '/settings/rules' },
     ],
   },
   {
@@ -87,6 +88,7 @@ export const NAV: NavItem[] = [
       { label: 'Geo profiles', path: '/maintenance/geo_profiles' },
       { label: 'Status', path: '/maintenance/status' },
       { label: 'Logs', path: '/maintenance/logs' },
+      { label: 'Ad set rule actions', path: '/maintenance/adset_rules' },
       { label: 'Archive', path: '/maintenance/archive' },
       { label: 'Import conversions', path: '/maintenance/import_conversions' },
       { label: 'Simulate traffic', path: '/maintenance/simulate' },

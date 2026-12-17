@@ -29,6 +29,8 @@ import { UpdatePage } from '../features/maintenance/UpdatePage';
 import { ConversionTypesPage } from '../features/settings/ConversionTypesPage';
 import { CustomMetricsPage } from '../features/settings/CustomMetricsPage';
 import { PostbackSettingsPage } from '../features/settings/PostbackSettingsPage';
+import { RulesSettingsPage } from '../features/adset-rules/RulesSettingsPage';
+import { RuleActionsPage } from '../features/adset-rules/RuleActionsPage';
 import { CampaignEditorPage } from '../features/campaigns/CampaignEditor';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { TrendsPage } from '../features/reports/TrendsPage';
@@ -164,6 +166,16 @@ const BUILT: Record<string, React.ReactNode> = {
   '/maintenance/status': (
     <AdminOnly>
       <StatusPage />
+    </AdminOnly>
+  ),
+  '/settings/rules': (
+    <AdminOnly>
+      <RulesSettingsPage />
+    </AdminOnly>
+  ),
+  '/maintenance/adset_rules': (
+    <AdminOnly>
+      <RuleActionsPage />
     </AdminOnly>
   ),
   '/maintenance/logs': (
