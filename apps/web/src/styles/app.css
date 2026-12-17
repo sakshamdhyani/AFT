@@ -1376,12 +1376,7 @@ code {
 }
 .ce-body {
   flex: 1;
-  display: grid;
-  grid-template-columns: 480px 1fr;
   min-height: 0;
-}
-.ce-body.left-collapsed {
-  grid-template-columns: 36px 1fr;
 }
 .ce-left {
   position: relative;
@@ -2579,4 +2574,64 @@ kbd {
 }
 .skip-link:focus {
   top: 8px;
+}
+
+/* ---- Resizable panes and table columns ---- */
+.split-pane {
+  display: grid;
+  min-height: 0;
+}
+.split-pane > * {
+  min-width: 0;
+}
+.split-divider {
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  outline: none;
+}
+.split-divider::after {
+  content: '';
+  position: absolute;
+  inset: 0 -3px;
+}
+.split-divider:hover,
+.split-divider:focus-visible,
+.split-dragging .split-divider {
+  background: var(--primary-strong);
+}
+.split-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+.split-dragging iframe {
+  pointer-events: none;
+}
+.rz-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 3;
+  touch-action: none;
+}
+.rz-table th:hover > .rz-handle {
+  border-right: 1px solid var(--border-strong, var(--border));
+}
+.rz-handle:hover,
+.rz-handle.active {
+  background: var(--primary-strong);
+  opacity: 0.5;
+}
+.rz-fixed th,
+.rz-fixed td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.rz-dragging {
+  cursor: col-resize;
+  user-select: none;
 }

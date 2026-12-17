@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useMe } from '../api/hooks';
+import { useResizableTables } from '../lib/useResizableTables';
 import { PageErrorBoundary } from '../components/ErrorBoundary';
 import { Spinner } from '../components/ui';
 import { Sidebar } from './Sidebar';
@@ -9,6 +10,7 @@ import { TopBar } from './TopBar';
 export function Layout() {
   const { data: me, isLoading } = useMe();
   const location = useLocation();
+  useResizableTables();
   if (isLoading)
     return (
       <div className="center-page">

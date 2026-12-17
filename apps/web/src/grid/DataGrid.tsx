@@ -109,7 +109,16 @@ export function DataGrid(p: DataGridProps) {
           {sorted === 'asc' && <ArrowUp size={12} />}
           {sorted === 'desc' && <ArrowDown size={12} />}
         </button>
-        <span className="th-resize" onPointerDown={(e) => startResize(e, key)} aria-hidden />
+        <span
+          className="th-resize"
+          onPointerDown={(e) => startResize(e, key)}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            p.onResize(key, 0);
+          }}
+          title="Drag to resize. Double-click to reset."
+          aria-hidden
+        />
       </th>
     );
   };

@@ -37,6 +37,7 @@ import { ParametersTable, type ParamDef } from '../catalogue/TrafficSources';
 import { useUiSettings } from '../settings/uiSettings';
 import { StatusChecks, StatusMapInput } from '../settings/statuses';
 import { FlowsPane } from './FlowsPane';
+import { SplitPane } from '../../components/SplitPane';
 import { TrafficLogDrawer } from './TrafficLogDrawer';
 
 type Tab = 'general' | 'tracking' | 'integrations' | 'parameters' | 's2s' | 'notes';
@@ -448,100 +449,118 @@ export function CampaignEditorPage() {
         />
       </header>
 
-      <div className={`ce-body ${collapsed ? 'left-collapsed' : ''}`}>
-        <aside className="ce-left" aria-label="Campaign settings">
-          <button
-            className="icon-btn ce-collapse"
-            aria-label={collapsed ? 'Show settings' : 'Hide settings'}
-            title={collapsed ? 'Show settings' : 'Hide settings'}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </button>
-          {!collapsed && (
-            <>
-              <Tabs<Tab>
-                value={tab}
-                onChange={setTab}
-                tabs={TABS.map((t) => ({
-                  ...t,
-                  badge:
-                    t.key === 'general' && Object.values(errors).some(Boolean) ? (
-                      <span className="dot-err" />
-                    ) : null,
-                }))}
+      <SplitPane
+        className="ce-body"
+        storageKey="campaign-editor"
+        label="Resize campaign details and flows"
+        defaultSize={480}
+        minSize={320}
+        minSecond={420}
+        collapsed={collapsed}
+        collapsedSize={36}
+        first={
+          <aside className="ce-left" aria-label="Campaign settings">
+            <button
+              className="icon-btn ce-collapse"
+              aria-label={collapsed ? 'Show settings' : 'Hide settings'}
+              title={collapsed ? 'Show settings' : 'Hide settings'}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            </button>
+            {!collapsed && (
+              <>
+                <Tabs<Tab>
+                  value={tab}
+                  onChange={setTab}
+                  tabs={TABS.map((t) => ({
+                    ...t,
+                    badge:
+                      t.key === 'general' && Object.values(errors).some(Boolean) ? (
+                        <span className="dot-err" />
+                      ) : null,
+                  }))}
+                />
+                <fieldset className="plain-fieldset tab-body" disabled={!editable}>
+                  {tab === 'general' && (
+                    <GeneralTab
+                      form={form}
+                      set={set}
+                      errors={errors}
+                      me={me}
+                      token={loaded.data?.api_token as string | undefined}
+                      id={isNew ? null : id!}
+                      onToken={() => void loaded.refetch()}
+                    />
+                  )}
+                  {tab === 'tracking' && (
+                    <TrackingTab form={form} set={set} links={links.data} isNew={isNew} />
+                  )}
+                  {tab === 'integrations' && (
+                    <CampaignIntegrations
+                      campaignId={isNew ? null : id!}
+                      isAdmin={me.user.role === 'admin'}
+                    />
+                  )}
+                  {tab === 'parameters' && templates.data && (
+                    <>
+                      <p className="muted small">
+                        Taken from the traffic source; change a row here to override it for this campaign
+                        only.
+                      </p>
+                      <ParametersTable
+                        value={mergedParams}
+                        onChange={(v) => {
+                          const own: Record<string, ParamDef> = {};
+                          for (const [k, p] of Object.entries(v))
+                            if (JSON.stringify(p) !== JSON.stringify(sourceParams[k])) own[k] = p;
+                          set('parameters', own);
+                        }}
+                        fixed={templates.data.fixed_params}
+                        subIds={templates.data.sub_id_count}
+                      />
+                    </>
+                  )}
+                  {tab === 's2s' &&
+                    (isNew ? (
+                      <p className="muted">Save the campaign first.</p>
+                    ) : (
+                      <PostbacksTab
+                        campaignId={id!}
+                        items={loaded.data?.postbacks ?? []}
+                        onChange={() => void loaded.refetch()}
+                      />
+                    ))}
+                  {tab === 'notes' && (
+                    <Textarea
+                      rows={14}
+                      aria-label="Notes"
+                      value={form.notes}
+                      onChange={(e) => set('notes', e.target.value)}
+                    />
+                  )}
+                </fieldset>
+              </>
+            )}
+          </aside>
+        }
+        second={
+          <div className="ce-right">
+            {isNew ? (
+              <div className="empty-flows">
+                <p>Create the campaign to start adding flows.</p>
+              </div>
+            ) : (
+              <FlowsPane
+                campaignId={id!}
+                rotation={(loaded.data?.rotation as Form['rotation']) ?? 'position'}
+                tz={me.user.timezone}
+                editable={canEdit(me, 'campaigns')}
               />
-              <fieldset className="plain-fieldset tab-body" disabled={!editable}>
-                {tab === 'general' && (
-                  <GeneralTab
-                    form={form}
-                    set={set}
-                    errors={errors}
-                    me={me}
-                    token={loaded.data?.api_token as string | undefined}
-                    id={isNew ? null : id!}
-                    onToken={() => void loaded.refetch()}
-                  />
-                )}
-                {tab === 'tracking' && <TrackingTab form={form} set={set} links={links.data} isNew={isNew} />}
-                {tab === 'integrations' && (
-                  <CampaignIntegrations campaignId={isNew ? null : id!} isAdmin={me.user.role === 'admin'} />
-                )}
-                {tab === 'parameters' && templates.data && (
-                  <>
-                    <p className="muted small">
-                      Taken from the traffic source; change a row here to override it for this campaign only.
-                    </p>
-                    <ParametersTable
-                      value={mergedParams}
-                      onChange={(v) => {
-                        const own: Record<string, ParamDef> = {};
-                        for (const [k, p] of Object.entries(v))
-                          if (JSON.stringify(p) !== JSON.stringify(sourceParams[k])) own[k] = p;
-                        set('parameters', own);
-                      }}
-                      fixed={templates.data.fixed_params}
-                      subIds={templates.data.sub_id_count}
-                    />
-                  </>
-                )}
-                {tab === 's2s' &&
-                  (isNew ? (
-                    <p className="muted">Save the campaign first.</p>
-                  ) : (
-                    <PostbacksTab
-                      campaignId={id!}
-                      items={loaded.data?.postbacks ?? []}
-                      onChange={() => void loaded.refetch()}
-                    />
-                  ))}
-                {tab === 'notes' && (
-                  <Textarea
-                    rows={14}
-                    aria-label="Notes"
-                    value={form.notes}
-                    onChange={(e) => set('notes', e.target.value)}
-                  />
-                )}
-              </fieldset>
-            </>
-          )}
-        </aside>
-        <div className="ce-right">
-          {isNew ? (
-            <div className="empty-flows">
-              <p>Create the campaign to start adding flows.</p>
-            </div>
-          ) : (
-            <FlowsPane
-              campaignId={id!}
-              rotation={(loaded.data?.rotation as Form['rotation']) ?? 'position'}
-              tz={me.user.timezone}
-              editable={canEdit(me, 'campaigns')}
-            />
-          )}
-        </div>
-      </div>
+            )}
+          </div>
+        }
+      />
       {logOpen && !isNew && <TrafficLogDrawer campaignId={id!} onClose={() => setLogOpen(false)} />}
     </div>
   );

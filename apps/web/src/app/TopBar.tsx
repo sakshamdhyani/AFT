@@ -1,5 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import {
+  RotateCcw,
   BookOpen,
   Braces,
   Bug,
@@ -16,6 +17,7 @@ import { Modal } from '../components/Modal';
 import { useBranding, useLogout } from '../api/hooks';
 import type { Me } from '../api/types';
 import { useUi } from '../lib/ui-state';
+import { clearAllWidths } from '../lib/columnWidths';
 import { USER_DOCS } from '../lib/docs';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationsBell } from './NotificationsBell';
@@ -122,6 +124,16 @@ export function TopBar({ me }: { me: Me }) {
               </div>
               <Menu.Item className="menu-item" onSelect={() => navigate('/profile')}>
                 <UserRound size={16} /> Profile
+              </Menu.Item>
+              <Menu.Item
+                className="menu-item"
+                title="Put every table column and the campaign editor divider back to their default widths"
+                onSelect={() => {
+                  clearAllWidths(window.localStorage);
+                  window.location.reload();
+                }}
+              >
+                <RotateCcw size={16} /> Reset column widths
               </Menu.Item>
               <Menu.Separator className="menu-sep" />
               <Menu.Item

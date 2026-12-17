@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Resizable layout: drag a header border to resize the columns of any table in the panel, and drag
+  the divider between the campaign details and the flows in the campaign editor (arrow keys work on
+  the divider too). Widths are kept per table in the browser; double-click a border to reset it, or
+  use Reset column widths in the user menu to reset them all.
+
 ## 1.0.0 (2026-12-17)
 
 First release. AFT is a self-hosted ad tracker with the working area of a Keitaro-style tracker,

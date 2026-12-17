@@ -371,7 +371,12 @@ export function EntityListPage({ cfg }: { cfg: ListConfig }) {
           })
         }
         widths={state.widths}
-        onResize={(k, w) => set({ widths: { ...state.widths, [k]: w } })}
+        onResize={(k, w) => {
+          const widths = { ...state.widths };
+          if (w > 0) widths[k] = w;
+          else delete widths[k];
+          set({ widths });
+        }}
         onReorder={(from, to) => {
           const n = chosen.filter((k) => k !== from);
           n.splice(n.indexOf(to), 0, from);
