@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { appSecret, createLogger, env, resolveDataDir } from '@aft/config';
 import { createPool, createRedis, pingDb, pingRedis } from '@aft/db';
-import { MemoryStore, type ClickStore } from '@aft/engine';
+import { MemoryStore, setRouterId, subidsReady, type ClickStore } from '@aft/engine';
 import { GeoDb } from '@aft/geo';
 import { buildRouter } from './app.js';
 import { RouterConfig } from './config.js';
@@ -10,6 +10,8 @@ import { SpillWriter } from './spill.js';
 
 const config = env();
 const logger = createLogger({ name: 'router', level: config.LOG_LEVEL });
+// Subids are time + router number + counter; see packages/engine/src/subid.ts.
+setRouterId(config.AFT_ROUTER_ID);
 const dataDir = resolveDataDir(config.DATA_DIR);
 const pool = createPool(config.DATABASE_URL, 8);
 const redis = createRedis(config.REDIS_URL);
@@ -82,4 +84,5 @@ const shutdown = async () => {
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 
+await subidsReady();
 await app.listen({ host: config.ROUTER_HOST, port: config.ROUTER_PORT });

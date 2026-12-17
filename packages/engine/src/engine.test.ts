@@ -13,6 +13,8 @@ import {
   runLpClick,
   signLpToken,
   subidTime,
+  resetSubidCounter,
+  setRouterId,
   unsafeRegex,
   validateFilter,
   verifyLpToken,
@@ -223,6 +225,29 @@ describe('subid', () => {
     expect(a.slice(0, 8) < b.slice(0, 8)).toBe(true);
     expect(subidTime(a)?.toISOString()).toBe('2026-12-16T10:00:00.000Z');
     expect(subidTime('nope')).toBeNull();
+  });
+
+  it('never repeats within a router, even across the counter wrap point', () => {
+    const t = Date.UTC(2026, 11, 16, 11, 0, 0);
+    resetSubidCounter(2 ** 34 - 50_000);
+    const ids = new Set<string>();
+    for (let i = 0; i < 100_000; i++) ids.add(newSubid(t));
+    expect(ids.size).toBe(100_000);
+    for (const id of ids) expect(subidTime(id)?.toISOString()).toBe('2026-12-16T11:00:00.000Z');
+  });
+
+  it('gives different routers different subids for the same counter and second', () => {
+    const t = Date.UTC(2026, 11, 16, 12, 0, 0);
+    resetSubidCounter(7);
+    setRouterId(0);
+    const a = newSubid(t);
+    resetSubidCounter(7);
+    setRouterId(63);
+    const b = newSubid(t);
+    setRouterId(0);
+    expect(a).not.toBe(b);
+    expect(a.slice(0, 8)).toBe(b.slice(0, 8));
+    expect(() => setRouterId(64)).toThrow();
   });
 });
 
