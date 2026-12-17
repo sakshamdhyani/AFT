@@ -224,14 +224,13 @@ add_key() { # add_key URL keyring-path [dearmor]
 # Earlier setups (another app, an older NodeSource script) may have left their own entries for these
 # repositories, often with another signing key; apt then refuses to read both. Move them aside.
 move_old_sources() {
-  local aside=/var/backups/aft/apt-sources-before-aft f moved=0
+  local aside=/var/backups/aft/apt-sources-before-aft f
   for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
     [ -f "$f" ] || continue
     case "$(basename "$f")" in nodesource.list | pgdg.list | redis.list | caddy-stable.list) continue ;; esac
     if grep -qE 'deb\.nodesource\.com|apt\.postgresql\.org|packages\.redis\.io|dl\.cloudsmith\.io/public/caddy' "$f"; then
       install -d -m 0700 "$aside"
       mv "$f" "$aside/"
-      moved=1
       ok "moved the older apt entry $f to $aside"
     fi
   done
