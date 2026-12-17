@@ -21,6 +21,8 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   ROUTER_HOST: z.string().default('127.0.0.1'),
   ROUTER_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  /** This router's number inside every subid (0-63). Routers running side by side each need their own. */
+  AFT_ROUTER_ID: z.coerce.number().int().min(0).max(63).default(0),
   /** Public tracker origin for campaign links when no domain is set, e.g. https://track.example.com. */
   TRACKER_URL: z.string().url().optional(),
   /** Let S2S postbacks reach private and loopback addresses (development only). */
