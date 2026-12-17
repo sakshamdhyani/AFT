@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-17)
+
+### Installer
+
+- Installs on servers that ran another app: an existing `caddy` service on port 80/443 is accepted
+  (its process name was read with a stray quote), a free port 80 no longer makes the installer quit
+  silently, and older apt entries for NodeSource, PostgreSQL, Redis or Caddy are moved to
+  `/var/backups/aft/apt-sources-before-aft` instead of making apt refuse both.
+- Falls back to the distribution's Redis when `packages.redis.io` cannot be reached (it answers 403
+  to some networks), and binds Redis older than 7 to `127.0.0.1` only.
+- `/etc/os-release` no longer overwrites the AFT version to download (the download failed on every
+  fresh install).
+- No silent exit on a server without an IPv6 route or without `sshd`.
+
+### Docs
+
+- `docs/INSTALL.md`: requirements, what the installer does, servers that ran other apps, upgrades,
+  backup and restore, troubleshooting and local development.
 
 ### Fixed
 

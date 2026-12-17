@@ -1,7 +1,7 @@
 # Installing and running AFT
 
 This guide lists what AFT needs and how to install, run, upgrade and repair it. It was written from
-the code on `main` (`deploy/install.sh`, the `aft` command, the systemd units and the Caddyfile
+the code on `main` at release 1.1.0 (`deploy/install.sh`, the `aft` command, the systemd units and the Caddyfile
 template) on 2026-12-17. Where something could not be checked from the code, the guide says so.
 
 Contents:
@@ -146,12 +146,6 @@ None of these are needed to install or run AFT:
 
 ## 3. Install on a server
 
-> **Check this first.** On `main` as of 2026-12-17, `install.sh` has a bug: it reads
-> `/etc/os-release`, which sets a variable named `VERSION` and overwrites the AFT version the script
-> wants to download. The download then fails on every supported system. A fix was made on another
-> machine but is not on `main` yet. Until it is, use the "download, patch and run" commands below
-> instead of the one-line command. When the fix is on `main`, the one-line command works as is.
-
 ### 3.1 Prepare
 
 1. Create the server (see [requirements](#2-requirements)) and note its public IP.
@@ -159,16 +153,6 @@ None of these are needed to install or run AFT:
 3. Log in over SSH as root, or as a user with `sudo`.
 
 ### 3.2 Run the installer
-
-Download, patch and run (use this until the fix is on `main`):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/sakshamdhyani/AFT/main/deploy/install.sh -o install.sh
-sed -i 's|^  \. /etc/os-release$|  _aft_v="$VERSION"; . /etc/os-release; VERSION="$_aft_v"|' install.sh
-sudo bash install.sh --acme-email you@example.com
-```
-
-The one-line command (once the fix is on `main`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/sakshamdhyani/AFT/main/deploy/install.sh | sudo bash -s -- --acme-email you@example.com
@@ -199,8 +183,10 @@ The installer is safe to run again. It keeps the secrets, the database and your 
 1. **Checks the server**: root, OS and version, amd64 or arm64, at least 2 GB of RAM, at least
    20 GB free (first install only), and that ports 80 and 443 are free or already held by Caddy.
    If nginx, apache2, httpd or lighttpd is running, it offers to stop and disable it.
-2. **Installs packages**: adds the NodeSource, PGDG, Redis and Caddy apt repositories with their
-   signing keys, then installs Node.js 22, PostgreSQL (keeps an existing 16+, else 17), Redis and
+2. **Installs packages**: moves aside older apt entries for its repositories (kept in
+   `/var/backups/aft/apt-sources-before-aft`), adds the NodeSource, PGDG, Redis and Caddy apt
+   repositories with their signing keys, then installs Node.js 22, PostgreSQL (keeps an existing
+   16+, else 17), Redis (the distribution's package if `packages.redis.io` cannot be reached) and
    Caddy, and starts PostgreSQL and Redis.
 3. **Creates the `aft` system user** and the folders `/opt/aft`, `/etc/aft`, the data folder and
    `/var/backups/aft`.
@@ -288,30 +274,27 @@ then countries, cities and ISPs stay empty and country filters never match.
 
 ## 5. Installing on a server that already ran something else
 
-These problems came up on a real server that had run other apps. Each one shows what you see, why,
-and the fix. Run the fix, then run the installer again: it picks up where it stopped.
+These problems came up on a real server that had run another app. Since release 1.1.0 (2026-12-17)
+the installer handles them itself:
 
-What the installer on `main` handles by itself (as of 2026-12-17):
-
-| Problem | Handled on `main`? |
+| Problem | What the installer does now |
 |---|---|
-| nginx, apache2, httpd or lighttpd on port 80/443 | Yes: it offers to stop and disable them |
-| An old Caddy on port 80/443 | Partly: a `caddy` process is accepted as "free", so a Caddy that is not the `caddy` systemd service still blocks the start |
-| An old NodeSource apt source | No |
-| `packages.redis.io` answering 403 | No |
-| `/etc/os-release` overwriting `VERSION` | No (see [section 3](#3-install-on-a-server)) |
+| nginx, apache2, httpd or lighttpd on port 80/443 | Offers to stop and disable it |
+| The `caddy` service already on port 80/443 | Accepts it, keeps the old Caddyfile as `/etc/caddy/Caddyfile.before-aft`, writes AFT's and reloads |
+| A Caddy that is not the `caddy` service (started by hand, another unit, a container) | Stops with a clear message: stop it yourself (5.1) |
+| Nothing on port 80 | Carries on (an earlier version quit silently here) |
+| Old apt entries for NodeSource, PostgreSQL, Redis or Caddy (for example a NodeSource entry with another signing key) | Moves them to `/var/backups/aft/apt-sources-before-aft` and adds its own |
+| `packages.redis.io` answers 403 | Uses the distribution's Redis package instead (and an installed Redis is kept) |
+| `/etc/os-release` overwrote the AFT version to download | Fixed: the file is read without touching the installer's own settings |
+| No IPv6 route, or no `sshd` command | Carries on (an earlier version could quit silently) |
 
-Fixes for these were made on another machine and may land on `main` later. Until then, use the steps
-below.
+If you installed with an older copy of `install.sh`, download it again: the one-line command always
+uses the current one.
 
-### 5.1 Port 80 or 443 held by an old Caddy (or something else)
+### 5.1 Port 80 or 443 held by something else
 
-**What you see**: the installer stops with `port 80 is still in use by: ...`, or it gets to
-"Migrating the database and starting AFT" and Caddy fails to start.
-
-**Why**: another program holds the port. The installer accepts any process called `caddy`, assuming
-it is the `caddy` service it is about to configure. A Caddy started another way (`caddy run`, a
-differently named unit, a container) keeps the port and the new Caddy cannot bind it.
+**What you see**: `port 80 is still in use by: ...`, or `port 80 is held by a Caddy that is not the
+caddy service`.
 
 **Fix**: find what listens, stop it, and run the installer again.
 
@@ -334,82 +317,40 @@ sudo pkill -x caddy
 ```
 
 If the port belongs to `docker-proxy`, stop that container (`docker ps`, then `docker stop NAME`).
-Your old Caddy configuration is kept as `/etc/caddy/Caddyfile.before-aft` when the installer
-replaces it.
+Whatever served the old site stops being reachable once AFT's Caddy takes the ports. To keep using
+the old site's domain with AFT, add it under Domains.
 
-### 5.2 An old NodeSource apt source
+### 5.2 apt still complains about a repository
 
-**What you see**: `apt-get update` fails with an error like `Conflicting values set for option
-Signed-By regarding source https://deb.nodesource.com/...`, or the installer stops with
-`Node.js 22+ is needed (found v18...)` or `v20...`.
-
-**Why**: an earlier NodeSource setup left its own source file (often
-`/etc/apt/sources.list.d/nodesource.sources`, or a `.list` with a different key path) or an apt
-pin for an older Node.js. The installer writes `nodesource.list` next to it, and the two disagree.
-
-**Fix**: remove the old NodeSource files and pins, then run the installer again.
+The installer moves aside entries in `/etc/apt/sources.list.d/` only. An entry for NodeSource,
+PostgreSQL, Redis or Caddy written straight into `/etc/apt/sources.list` gets a warning instead;
+remove that line and run the installer again. An apt pin that holds an old Node.js can also stop
+the install with `Node.js 22+ is needed`:
 
 ```bash
-ls /etc/apt/sources.list.d/ | grep -i node
-ls /etc/apt/preferences.d/ 2>/dev/null | grep -i node
-sudo rm -f /etc/apt/sources.list.d/nodesource* /etc/apt/preferences.d/nodejs /etc/apt/preferences.d/nsolid
-sudo rm -f /usr/share/keyrings/nodesource.gpg /etc/apt/keyrings/nodesource.gpg
-sudo apt-get update
+ls /etc/apt/preferences.d/
+sudo rm -f /etc/apt/preferences.d/nodejs /etc/apt/preferences.d/nsolid
 ```
 
-The installer adds the right source and key again. Node.js installed with `nvm` in your own home
-folder does not matter: AFT's services run `/usr/bin/node`.
+Node.js from `nvm` in your home folder does not matter: AFT's services run `/usr/bin/node`.
 
-### 5.3 `packages.redis.io` answers 403
+### 5.3 Redis from the distribution
 
-**What you see**: `could not fetch the signing key https://packages.redis.io/gpg`, or `apt-get
-update` fails with `403 Forbidden` for `packages.redis.io`.
+When `packages.redis.io` cannot be reached, AFT uses the distribution's Redis: 7.0 on Debian 12 and
+Ubuntu 24.04, 6.0 on Ubuntu 22.04. On Redis older than 7 the installer makes Redis listen on
+`127.0.0.1` only. Not verified: AFT is tested with Redis 7; Redis 6.0 on Ubuntu 22.04 has not been
+tested with AFT.
 
-**Why**: the Redis repository refuses some networks or regions. It is not something on your server.
+### 5.4 Other things worth checking on a used server
 
-**Fix**: use your distribution's Redis instead. Download the installer and patch it to skip the
-Redis repository (this also includes the `VERSION` fix from section 3):
-
-```bash
-sudo rm -f /etc/apt/sources.list.d/redis.list /usr/share/keyrings/redis-archive-keyring.gpg
-curl -fsSL https://raw.githubusercontent.com/sakshamdhyani/AFT/main/deploy/install.sh -o install.sh
-sed -i \
-  -e 's|^  \. /etc/os-release$|  _aft_v="$VERSION"; . /etc/os-release; VERSION="$_aft_v"|' \
-  -e '/packages\.redis\.io/d' \
-  -e 's/ redis caddy >/ redis-server caddy >/' \
-  -e 's/^bind 127\.0\.0\.1 -::1$/bind 127.0.0.1/' \
-  install.sh
-bash -n install.sh && sudo bash install.sh --acme-email you@example.com
-```
-
-What the `sed` lines change: keep AFT's version, drop the Redis repository, install the
-distribution's `redis-server` package, and make Redis listen on `127.0.0.1` only (the `-::1` form
-needs Redis 7, and Ubuntu 22.04 ships Redis 6.0).
-
-Not verified: AFT is tested with Redis 7. Debian 12 and Ubuntu 24.04 ship Redis 7.0, which should
-be fine. Ubuntu 22.04 ships Redis 6.0; the job queue library AFT uses supports it, but AFT itself
-has not been tested on it.
-
-### 5.4 `/etc/os-release` overwrites `VERSION`
-
-**What you see**: right after "Downloading AFT", an error like
-`could not download https://github.com/sakshamdhyani/AFT/releases/download/v24.04.1 LTS (Noble Numbat)/aft-...`.
-
-**Why**: the installer reads `/etc/os-release` with `.`, and that file sets its own `VERSION`
-(for example `24.04.1 LTS (Noble Numbat)`), which replaces AFT's `VERSION` (normally `latest`).
-`--version` does not help, because it is set before the file is read.
-
-**Fix**: the `sed` patch in [section 3.2](#32-run-the-installer).
-
-### 5.5 Other things worth checking on a used server
-
-- Another PostgreSQL older than 16 is fine: AFT installs 17 next to it. But only one PostgreSQL can
-  use port 5432. If `ss -ltnp 'sport = :5432'` shows the old one, AFT's database ends up on the
-  old cluster or fails. Check with `pg_lsclusters`. This case was not tested.
-- A Redis that something else uses: AFT changes its settings (`appendonly yes`,
-  `maxmemory-policy noeviction`, localhost only) and uses database 0. That may affect the other app.
-- A firewall other than UFW (raw iptables, firewalld): run the installer with `--no-firewall` and
-  open 80 and 443 yourself.
+- Only one PostgreSQL can use port 5432. If an old cluster holds it, check with `pg_lsclusters`.
+  If the old app already had a database named `aft`, the database step stops with an error. This
+  case was not tested.
+- A Redis that another app uses gets AFT's settings (`appendonly yes`, `maxmemory-policy noeviction`,
+  localhost only) and AFT uses its database 0. That may affect the other app.
+- The firewall step allows only SSH, 80 and 443. Ports the old app needed are closed. With a firewall
+  other than UFW (raw iptables, firewalld), run the installer with `--no-firewall` and open 80 and
+  443 yourself.
 
 ---
 
@@ -471,9 +412,8 @@ Running the installer again also upgrades (to the latest release, or `--version`
 secrets and data. Use it when the installer itself has changed (new services, Caddyfile changes).
 
 Releases are made by pushing a tag such as `v1.1.0`; the Release workflow on GitHub builds and
-publishes `aft-1.1.0.tar.gz`. Note: the newest published release is `v1.0.0` (2026-12-17). Work
-merged to `main` after it, such as ad set rules and the landing/offer macro changes, reaches servers
-only after a new release is tagged.
+publishes `aft-1.1.0.tar.gz`. Work merged to `main` reaches servers only after a new release is
+tagged.
 
 ---
 

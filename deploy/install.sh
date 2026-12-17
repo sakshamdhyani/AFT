@@ -124,6 +124,10 @@ env_set() { # env_set KEY VALUE (replace or append)
   fi
 }
 mem_mb() { awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo; }
+port_users() { # port_users PORT -> names of the processes listening on it, space separated ("" when free)
+  ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'users:(("[^"]*"' | sed -e 's/^users:(("//' -e 's/"$//' |
+    sort -u | tr '\n' ' ' || true
+}
 is_private_v4() {
   case "$1" in
     10.* | 127.* | 169.254.* | 192.168.* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 0 ;;
@@ -137,17 +141,24 @@ preflight() {
   step "Checking the server"
   [ "$(id -u)" = 0 ] || die "run as root: curl -fsSL .../install.sh | sudo bash"
   [ -r /etc/os-release ] || die "cannot read /etc/os-release"
+  # Read it in a subshell: /etc/os-release sets its own VERSION, which would replace AFT's.
+  local os_id os_ver os_name
   # shellcheck disable=SC1091
-  . /etc/os-release
-  OS_ID="${ID:-}"
-  CODENAME="${VERSION_CODENAME:-}"
-  case "$OS_ID:${VERSION_ID:-}" in
-    ubuntu:22.04 | ubuntu:24.04 | debian:12) ok "$PRETTY_NAME" ;;
+  os_id="$(. /etc/os-release && echo "${ID:-}")"
+  # shellcheck disable=SC1091
+  os_ver="$(. /etc/os-release && echo "${VERSION_ID:-}")"
+  # shellcheck disable=SC1091
+  os_name="$(. /etc/os-release && echo "${PRETTY_NAME:-unknown}")"
+  # shellcheck disable=SC1091
+  CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"
+  OS_ID="$os_id"
+  case "$OS_ID:$os_ver" in
+    ubuntu:22.04 | ubuntu:24.04 | debian:12) ok "$os_name" ;;
     ubuntu:* | debian:*)
-      warn "$PRETTY_NAME is not tested (supported: Ubuntu 22.04/24.04, Debian 12)"
+      warn "$os_name is not tested (supported: Ubuntu 22.04/24.04, Debian 12)"
       confirm "Continue anyway?" || exit 1
       ;;
-    *) die "unsupported system: ${PRETTY_NAME:-unknown} (supported: Ubuntu 22.04/24.04, Debian 12)" ;;
+    *) die "unsupported system: $os_name (supported: Ubuntu 22.04/24.04, Debian 12)" ;;
   esac
   [ -n "$CODENAME" ] || die "cannot tell the release codename"
 
@@ -172,9 +183,14 @@ preflight() {
   # Ports 80/443 must be free for Caddy (or already Caddy's, on a re-run).
   local port users svc
   for port in 80 443; do
-    users="$(ss -Hltnp "sport = :$port" 2>/dev/null | grep -o 'users:(("[^"]*"' | sed 's/users:(("//' | sort -u | tr '\n' ' ')"
+    users="$(port_users "$port")"
     [ -z "$users" ] && continue
-    case "$users" in caddy\ ) continue ;; esac
+    if [ "$users" = "caddy " ]; then
+      # Caddy is fine when it is the caddy service: the installer rewrites its config and reloads it.
+      # Another Caddy (started by hand, another unit, a container) would keep the port.
+      if systemctl is-active --quiet caddy 2>/dev/null; then continue; fi
+      die "port $port is held by a Caddy that is not the caddy service. Stop it first (see 'sudo ss -ltnp \"sport = :$port\"'), then run the installer again"
+    fi
     warn "port $port is in use by: $users"
     for svc in nginx apache2 httpd lighttpd; do
       if systemctl is-active --quiet "$svc" 2>/dev/null; then
@@ -186,8 +202,8 @@ preflight() {
         fi
       fi
     done
-    users="$(ss -Hltnp "sport = :$port" 2>/dev/null | grep -o 'users:(("[^"]*"' | sed 's/users:(("//' | sort -u | tr '\n' ' ')"
-    case "$users" in "" | caddy\ ) ;; *) die "port $port is still in use by: $users" ;; esac
+    users="$(port_users "$port")"
+    case "$users" in "" | "caddy ") ;; *) die "port $port is still in use by: $users" ;; esac
   done
   ok "ports 80 and 443 available"
 }
@@ -205,8 +221,29 @@ add_key() { # add_key URL keyring-path [dearmor]
   chmod 0644 "$2"
 }
 
+# Earlier setups (another app, an older NodeSource script) may have left their own entries for these
+# repositories, often with another signing key; apt then refuses to read both. Move them aside.
+move_old_sources() {
+  local aside=/var/backups/aft/apt-sources-before-aft f moved=0
+  for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    case "$(basename "$f")" in nodesource.list | pgdg.list | redis.list | caddy-stable.list) continue ;; esac
+    if grep -qE 'deb\.nodesource\.com|apt\.postgresql\.org|packages\.redis\.io|dl\.cloudsmith\.io/public/caddy' "$f"; then
+      install -d -m 0700 "$aside"
+      mv "$f" "$aside/"
+      moved=1
+      ok "moved the older apt entry $f to $aside"
+    fi
+  done
+  if grep -qsE '^[^#]*(deb\.nodesource\.com|apt\.postgresql\.org|packages\.redis\.io|dl\.cloudsmith\.io/public/caddy)' /etc/apt/sources.list; then
+    warn "/etc/apt/sources.list has its own entry for one of AFT's repositories; if apt complains, remove that line"
+  fi
+  return 0
+}
+
 install_packages() {
   step "Installing Node.js 22, PostgreSQL, Redis and Caddy (native packages)"
+  move_old_sources
   apt-get update -qq
   apt-get install -y -qq ca-certificates curl gnupg openssl zstd iproute2 ufw >/dev/null
 
@@ -218,10 +255,18 @@ install_packages() {
   add_key https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.gpg
   echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $CODENAME-pgdg main" \
     >/etc/apt/sources.list.d/pgdg.list
-  # Redis (packages.redis.io)
-  add_key https://packages.redis.io/gpg /usr/share/keyrings/redis-archive-keyring.gpg
-  echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $CODENAME main" \
-    >/etc/apt/sources.list.d/redis.list
+  # Redis from packages.redis.io; that site answers 403 to some networks, so fall back to the
+  # distribution's package (and keep a Redis that is already installed).
+  if curl -fsSL -m 20 -o /dev/null "https://packages.redis.io/deb/dists/$CODENAME/InRelease" 2>/dev/null &&
+    { [ -s /usr/share/keyrings/redis-archive-keyring.gpg ] ||
+      curl -fsSL -m 20 https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg 2>/dev/null; }; then
+    chmod 0644 /usr/share/keyrings/redis-archive-keyring.gpg
+    echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $CODENAME main" \
+      >/etc/apt/sources.list.d/redis.list
+  else
+    rm -f /etc/apt/sources.list.d/redis.list /usr/share/keyrings/redis-archive-keyring.gpg
+    warn "packages.redis.io cannot be reached; using the distribution's Redis"
+  fi
   # Caddy (official Cloudsmith repo)
   add_key https://dl.cloudsmith.io/public/caddy/stable/gpg.key /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" \
@@ -239,7 +284,7 @@ install_packages() {
   done
   PG_MAJOR="${PG_MAJOR:-$PG_MAJOR_DEFAULT}"
 
-  apt-get install -y -qq nodejs "postgresql-$PG_MAJOR" "postgresql-client-$PG_MAJOR" redis caddy >/dev/null
+  apt-get install -y -qq nodejs "postgresql-$PG_MAJOR" "postgresql-client-$PG_MAJOR" redis-server caddy >/dev/null
   local node_major
   node_major="$(node -p 'process.versions.node.split(".")[0]')"
   [ "$node_major" -ge 22 ] || die "Node.js 22+ is needed (found $(node -v))"
@@ -264,7 +309,7 @@ prepare_dirs() {
 
 latest_version() {
   local tag
-  tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)"
+  tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1 || true)"
   [ -n "$tag" ] || die "no published release found at https://github.com/$REPO/releases (or GitHub is unreachable)"
   echo "$tag"
 }
@@ -313,11 +358,11 @@ fetch_release() {
 # ---------------------------------------------------------------------------------------------
 detect_ip() {
   local v4="" v6=""
-  v4="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}')"
+  v4="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}' || true)"
   if [ -z "$v4" ] || is_private_v4 "$v4"; then
     v4="$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || curl -4 -fsS -m 5 https://ifconfig.me 2>/dev/null || true)"
   fi
-  v6="$(ip -6 route get 2606:4700:4700::1111 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}')"
+  v6="$(ip -6 route get 2606:4700:4700::1111 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}' || true)"
   case "$v6" in 2* | 3*) ;; *) v6="" ;; esac
   if [ -n "$v4" ] && [ -n "$v6" ]; then echo "$v4,$v6"; else echo "${v4:-$v6}"; fi
 }
@@ -445,9 +490,12 @@ EOF
 
   # Redis: durable (AOF), never evict keys AFT relies on.
   if [ -f /etc/redis/redis.conf ]; then
-    cat >/etc/redis/aft.conf <<'EOF'
+    local redis_major bind_line="bind 127.0.0.1 -::1"
+    redis_major="$(redis-server --version | sed -n 's/.* v=\([0-9]*\).*/\1/p')"
+    [ "${redis_major:-7}" -ge 7 ] 2>/dev/null || bind_line="bind 127.0.0.1"
+    cat >/etc/redis/aft.conf <<EOF
 # AFT: written by install.sh
-bind 127.0.0.1 -::1
+$bind_line
 appendonly yes
 appendfsync everysec
 maxmemory-policy noeviction
@@ -529,7 +577,7 @@ firewall() {
   [ "$FIREWALL" = 1 ] || return 0
   step "Configuring the firewall (UFW)"
   local ssh_ports
-  ssh_ports="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -u)"
+  ssh_ports="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -u || true)"
   ssh_ports="${ssh_ports:-22}"
   local p
   for p in $ssh_ports; do ufw allow "$p/tcp" >/dev/null; done
