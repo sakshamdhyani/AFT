@@ -337,6 +337,8 @@ describe('weightedPick', () => {
   });
 });
 
+const c0 = (r: RawCampaign) => compileCampaign(r);
+
 describe('runClick', () => {
   it('parses params, picks an offer and appends network params', async () => {
     const c = compileCampaign(raw([{ id: 1, offers: [[7, 100]] }]));
@@ -512,12 +514,12 @@ describe('runClick', () => {
     });
   });
 
-  it('landing URL: {campaign_id} is the AFT campaign, {param:NAME} is the incoming value', async () => {
+  it('landing URL: a source parameter named campaign_id wins over the built-in (Keitaro)', async () => {
     const base = raw([{ id: 1, landings: [[5, 100]], offers: [[7, 100]] }]);
     base.landings[0]!.url =
-      'https://lp.example.com/?aft={campaign_id}&fb={param:campaign_id}&acid={ad_campaign_id}' +
+      'https://lp.example.com/?cid={campaign_id}&fb={param:campaign_id}&acid={ad_campaign_id}' +
       '&click_id={fbclid}&adset={adset_id}&missing={param:nope}';
-    base.offers[0]!.network_offer_params = 'c={param:campaign_id}&a={adset_id}';
+    base.offers[0]!.network_offer_params = 'c={campaign_id}&a={adset_id}';
     base.source!.parameters = { ...base.source!.parameters, ad_campaign_id: { name: 'campaign_id' } };
     const c = compileCampaign(base);
     const d = deps();
@@ -529,7 +531,7 @@ describe('runClick', () => {
     );
     const url = (r.response as { url: string }).url;
     expect(url).toMatch(
-      /^https:\/\/lp\.example\.com\/\?aft=12&fb=1234&acid=1234&click_id=FB1&adset=777&missing=&_token=/,
+      /^https:\/\/lp\.example\.com\/\?cid=1234&fb=1234&acid=1234&click_id=FB1&adset=777&missing=&_token=/,
     );
     expect(r.click).toMatchObject({ campaign_id: '12', ad_campaign_id: '1234', external_id: 'FB1' });
     const link = r.macros.values.offer as string;
@@ -540,6 +542,24 @@ describe('runClick', () => {
     )!;
     const lp = await runLpClick(c, tok, r.lpContext!, d);
     expect((lp.response as { url: string }).url).toBe('https://offer.example.com/keto?c=1234&a=777');
+  });
+
+  it('landing URL: without a parameter named campaign_id, {campaign_id} is the AFT campaign', async () => {
+    const base = raw([{ id: 1, landings: [[5, 100]], offers: [[7, 100]] }]);
+    base.landings[0]!.url = 'https://lp.example.com/?cid={campaign_id}&fb={param:campaign_id}';
+    const r = await runClick(c0(base), input({ query: { campaign_id: '1234' } }), enr(), deps());
+    expect((r.response as { url: string }).url).toMatch(
+      /^https:\/\/lp\.example\.com\/\?cid=12&fb=1234&_token=/,
+    );
+  });
+
+  it('a parameter named subid never replaces {subid}', async () => {
+    const base = raw([{ id: 1, landings: [[5, 100]], offers: [[7, 100]] }]);
+    base.landings[0]!.url = 'https://lp.example.com/?s={subid}';
+    base.source!.parameters = { ...base.source!.parameters, sub_id_2: { name: 'subid' } };
+    const r = await runClick(c0(base), input({ query: { subid: 'X' } }), enr(), deps());
+    expect((r.response as { url: string }).url).toContain(`?s=${r.click!.subid}&`);
+    expect(r.click!.sub_ids[1]).toBe('X');
   });
 
   it('before-click offer selection and local landers', async () => {

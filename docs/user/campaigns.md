@@ -59,14 +59,15 @@ link parameter by name, `{date:yyyy-MM-dd}`, `{random:1,100}`, `{sample:a,b,c}`,
 and `{from_file:NAME}`.
 On a landing page, `{offer}` is the link to the offer.
 
-Built-in macros win over link parameters of the same name: `{campaign_id}` is always the AFT
-campaign ID, even when the campaign link has `?campaign_id=1234`. To pass any link parameter on as
-it came in, use `{param:NAME}`. It works whether or not the parameter is mapped to a field in the
-traffic source (for Facebook, `campaign_id` is mapped to `{ad_campaign_id}`). An absent parameter
-gives an empty value. Example landing URL for Facebook traffic:
+A parameter name set in the traffic source or the campaign parameters can be used as a macro, and
+it wins over a built-in macro of the same name (as in Keitaro). The Facebook source names
+Ad campaign ID `campaign_id`, so on its landings `{campaign_id}` is the campaign ID from the link
+(`?campaign_id=1234` gives 1234). Without a parameter of that name, `{campaign_id}` is the AFT
+campaign ID. `{subid}` is never replaced. `{param:NAME}` always gives link parameter NAME as it came
+in, or an empty value when it is absent. Example landing URL for Facebook traffic:
 
 ```
-https://lp.example.com/?subid={subid}&click_id={param:fbclid}&campaign_id={param:campaign_id}&adset_id={param:adset_id}&ad_id={param:ad_id}
+https://lp.example.com/?subid={subid}&click_id={fbclid}&campaign_id={campaign_id}&adset_id={param:adset_id}&ad_id={param:ad_id}
 ```
 
 ## Testing and traffic log

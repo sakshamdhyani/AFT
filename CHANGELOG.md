@@ -4,10 +4,10 @@
 
 ### Fixed
 
-- Landing and offer URLs: link parameters that share a name with a built-in macro, such as
-  Facebook's `campaign_id`, can now be passed on with `{param:NAME}` (`{campaign_id}` stays the AFT
-  campaign ID). Parameters mapped to a field by the traffic source (`fbclid`, `campaign_id`) are also
-  available by name again, so `{fbclid}` no longer stays unreplaced.
+- Landing and offer URLs work like Keitaro: a parameter name set in the traffic source wins over a
+  built-in macro of the same name, so with Facebook `{campaign_id}` is the campaign ID from the link
+  instead of the AFT campaign ID. `{fbclid}` and other mapped names are replaced again, and
+  `{param:NAME}` gives any link parameter as it came in.
 
 ### Added
 

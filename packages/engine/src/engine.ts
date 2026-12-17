@@ -267,6 +267,21 @@ function allParams(ctx: Ctx): Record<string, string> {
   return { ...ctx.input.query, ...ctx.click.params };
 }
 
+/**
+ * Keitaro behaviour: a parameter name set in the traffic source or campaign is usable as a macro and
+ * wins over a built-in of the same name. Facebook names Ad campaign ID `campaign_id`, so on its
+ * landings `{campaign_id}` is the value from the link, not the AFT campaign ID. `{subid}` is kept.
+ */
+function namedParams(ctx: Ctx): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of CANONICAL_FIELDS) {
+    const name = ctx.c.params[f]?.name?.trim().toLowerCase();
+    if (!name || name === f || name === 'subid') continue;
+    out[name] = ctx.params[f] ?? '';
+  }
+  return out;
+}
+
 function macroData(
   ctx: Ctx,
   extra: Record<string, string | number | boolean | null> = {},
@@ -313,6 +328,7 @@ function macroData(
     cost: click.cost,
     current_domain: input.host,
     ...Object.fromEntries(click.sub_ids.map((v, i) => [`sub_id_${i + 1}`, v])),
+    ...namedParams(ctx),
     ...extra,
   };
   return {
