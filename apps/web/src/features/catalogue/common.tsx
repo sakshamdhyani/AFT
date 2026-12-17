@@ -333,7 +333,9 @@ export function PageFields({
           hint={
             <>
               Macros such as <code>{'{subid}'}</code>, <code>{'{campaign_id}'}</code>,{' '}
-              <code>{'{sub_id_1}'}</code> are replaced on each click.
+              <code>{'{sub_id_1}'}</code> are replaced on each click. <code>{'{campaign_id}'}</code> is
+              the AFT campaign ID; to pass a value from the campaign link, such as Facebook&apos;s{' '}
+              <code>campaign_id</code>, use <code>{'{param:campaign_id}'}</code>.
             </>
           }
         >

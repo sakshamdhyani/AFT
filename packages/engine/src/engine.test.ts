@@ -275,6 +275,10 @@ describe('macros', () => {
       ),
     ).toBe('Germany $49 0 2026-12-16 10 6 b');
   });
+  it('{param:NAME} reads the incoming param even when NAME is a built-in macro', () => {
+    const d = { ...data, values: { ...data.values, campaign_id: 12 }, params: { campaign_id: '1234' } };
+    expect(renderMacros('{campaign_id}|{param:campaign_id}|{param:none}', d, 'text')).toBe('12|1234|');
+  });
   it('appends network params', () => {
     expect(appendQuery('https://o.com/x', 'a=1')).toBe('https://o.com/x?a=1');
     expect(appendQuery('https://o.com/x?b=2#h', '&a=1')).toBe('https://o.com/x?b=2&a=1#h');
@@ -506,6 +510,36 @@ describe('runClick', () => {
       kind: 'redirect',
       url: `https://offer.example.com/keto?aff_sub=${r.click!.subid}&src=`,
     });
+  });
+
+  it('landing URL: {campaign_id} is the AFT campaign, {param:NAME} is the incoming value', async () => {
+    const base = raw([{ id: 1, landings: [[5, 100]], offers: [[7, 100]] }]);
+    base.landings[0]!.url =
+      'https://lp.example.com/?aft={campaign_id}&fb={param:campaign_id}&acid={ad_campaign_id}' +
+      '&click_id={fbclid}&adset={adset_id}&missing={param:nope}';
+    base.offers[0]!.network_offer_params = 'c={param:campaign_id}&a={adset_id}';
+    base.source!.parameters = { ...base.source!.parameters, ad_campaign_id: { name: 'campaign_id' } };
+    const c = compileCampaign(base);
+    const d = deps();
+    const r = await runClick(
+      c,
+      input({ query: { campaign_id: '1234', adset_id: '777', fbclid: 'FB1' } }),
+      enr(),
+      d,
+    );
+    const url = (r.response as { url: string }).url;
+    expect(url).toMatch(
+      /^https:\/\/lp\.example\.com\/\?aft=12&fb=1234&acid=1234&click_id=FB1&adset=777&missing=&_token=/,
+    );
+    expect(r.click).toMatchObject({ campaign_id: '12', ad_campaign_id: '1234', external_id: 'FB1' });
+    const link = r.macros.values.offer as string;
+    const tok = verifyLpToken(
+      link.split('/lp/')[1]!,
+      'test-secret',
+      Math.floor(Date.parse('2026-12-16T10:31:00Z') / 1000),
+    )!;
+    const lp = await runLpClick(c, tok, r.lpContext!, d);
+    expect((lp.response as { url: string }).url).toBe('https://offer.example.com/keto?c=1234&a=777');
   });
 
   it('before-click offer selection and local landers', async () => {

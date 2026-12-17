@@ -262,6 +262,11 @@ async function selectFlow(ctx: Ctx, binding: Binding | null): Promise<CompiledFl
   return null;
 }
 
+/** Every incoming query param, including those mapped to a field (`campaign_id` → ad_campaign_id). */
+function allParams(ctx: Ctx): Record<string, string> {
+  return { ...ctx.input.query, ...ctx.click.params };
+}
+
 function macroData(
   ctx: Ctx,
   extra: Record<string, string | number | boolean | null> = {},
@@ -312,7 +317,7 @@ function macroData(
   };
   return {
     values,
-    params: click.params,
+    params: allParams(ctx),
     offerValues,
     rng: ctx.rng,
     now: ctx.now,
@@ -423,7 +428,7 @@ function lpContext(ctx: Ctx): Record<string, string> {
   const v = macroData(ctx).values;
   const out: Record<string, string> = {};
   for (const [k, val] of Object.entries(v)) if (val !== null && val !== undefined) out[k] = String(val);
-  for (const [k, val] of Object.entries(ctx.click.params)) out[`param:${k}`] = val;
+  for (const [k, val] of Object.entries(allParams(ctx))) out[`param:${k}`] = val;
   return out;
 }
 

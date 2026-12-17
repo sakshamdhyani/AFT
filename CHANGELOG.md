@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Landing and offer URLs: link parameters that share a name with a built-in macro, such as
+  Facebook's `campaign_id`, can now be passed on with `{param:NAME}` (`{campaign_id}` stays the AFT
+  campaign ID). Parameters mapped to a field by the traffic source (`fbclid`, `campaign_id`) are also
+  available by name again, so `{fbclid}` no longer stays unreplaced.
+
 ### Added
 
 - Resizable layout: drag a header border to resize the columns of any table in the panel, and drag

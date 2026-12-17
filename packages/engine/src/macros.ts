@@ -7,7 +7,10 @@ export type MacroContext = 'url' | 'html' | 'text';
 
 export interface MacroData {
   values: Record<string, string | number | boolean | null | undefined>;
-  /** Extra query params, usable as `{param_name}`. */
+  /**
+   * Incoming query params. `{param:NAME}` always reads NAME from here; a bare `{NAME}` reads it
+   * only when NAME is not a built-in macro (so `{campaign_id}` is always the AFT campaign ID).
+   */
   params: Record<string, string>;
   /** `{offer_value:NAME}` */
   offerValues?: Record<string, string>;
@@ -71,6 +74,8 @@ function resolve(name: string, arg: string | undefined, d: MacroData): string | 
     }
     case 'from_file':
       return arg && d.fromFile ? d.fromFile(arg) : null;
+    case 'param':
+      return arg ? (d.params[arg] ?? '') : null;
   }
   if (name in v) {
     const val = v[name];
