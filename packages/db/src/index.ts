@@ -18,3 +18,5 @@ export * from './delete-stats.js';
 export * from './reconcile.js';
 export * from './updates.js';
 export * from './integrations/index.js';
+export * from './adset-rules.js';
+export * from './integrations/facebook-adsets.js';

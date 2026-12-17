@@ -34,6 +34,7 @@ import { searchRoutes } from './routes/search.js';
 import { integrationRoutes } from './routes/integrations.js';
 import { twoFactorRoutes } from './routes/two-factor.js';
 import { settingsRoutes } from './routes/settings.js';
+import { adsetRuleRoutes } from './routes/adset-rules.js';
 import {
   deleteStatsRoutes,
   logRoutes,
@@ -193,6 +194,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         await api.register(updateRoutes, { deps, version: opts.version ?? '0.1.0' });
         await api.register(searchRoutes, { deps });
         await api.register(integrationRoutes, { deps });
+        await api.register(adsetRuleRoutes, { deps });
         for (const def of ENTITIES) await api.register(entityRoutes(def), { deps });
       },
       { prefix: API_PREFIX },

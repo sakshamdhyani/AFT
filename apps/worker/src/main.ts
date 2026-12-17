@@ -22,6 +22,7 @@ import {
   runGeoUpdates,
   checkLatestRelease,
   runDueCostSyncs,
+  runAdsetRules,
   sendDueIntegrations,
 } from '@aft/db';
 
@@ -29,7 +30,7 @@ import {
  * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
  * and postback queue into PostgreSQL every second, sends S2S postbacks, retries postbacks
  * that arrived before their click, writes report exports, refreshes currency rates, checks domains (DNS and
- * certificates), imports ad platform costs and sends conversions to ad platforms, keeps geo databases up to date, keeps partitions ahead and trims old data.
+ * certificates), imports ad platform costs and sends conversions to ad platforms, pauses Facebook ad sets that cross their campaign's rules, keeps geo databases up to date, keeps partitions ahead and trims old data.
  */
 const config = env();
 const logger = createLogger({ name: 'worker', level: config.LOG_LEVEL });
@@ -99,6 +100,23 @@ async function integrationTick() {
     logger.error({ err }, 'integration loop failed');
   } finally {
     integrating = false;
+  }
+}
+
+let checkingRules = false;
+async function rulesTick() {
+  if (checkingRules) return;
+  checkingRules = true;
+  try {
+    const r = await jobs.track('adset-rules', () => runAdsetRules(pool, { key: geoKey }));
+    const paused = r.results.reduce((n, x) => n + x.paused, 0);
+    if (paused) logger.info({ paused }, 'ad sets paused by rules');
+    for (const x of r.results.filter((x) => x.error)) logger.warn(x, 'ad set rule check failed');
+    if (r.alerts.failed) logger.warn(r.alerts, 'Telegram alerts failed');
+  } catch (err) {
+    logger.error({ err }, 'ad set rules loop failed');
+  } finally {
+    checkingRules = false;
   }
 }
 
@@ -203,6 +221,7 @@ const timers = [
   setInterval(() => void exportTick(), 3000),
   setInterval(() => void domainTick(), 15_000),
   setInterval(() => void integrationTick(), 10_000),
+  setInterval(() => void rulesTick(), 60_000),
   setInterval(() => void geoTick(true), 5000),
   setInterval(() => void hourly(), 3_600_000),
   setInterval(() => void heartbeat(), 30_000),

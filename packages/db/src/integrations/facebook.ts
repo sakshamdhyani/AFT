@@ -2,22 +2,24 @@ import { createHash } from 'node:crypto';
 import { dayInZone, json, zonedHourToUtc } from './http.js';
 import { ProviderError, type CostRow, type ProviderCtx, type ProviderDef } from './types.js';
 
-const GRAPH = 'https://graph.facebook.com';
+export const GRAPH = 'https://graph.facebook.com';
 const DEFAULT_VERSION = 'v26.0';
 
-const ver = (ctx: ProviderCtx) => {
+export const ver = (ctx: ProviderCtx) => {
   const v = String(ctx.values.api_version || DEFAULT_VERSION).trim();
   if (!/^v\d+\.\d+$/.test(v)) throw new ProviderError(`API version must look like ${DEFAULT_VERSION}`, true);
   return v;
 };
-const account = (ctx: ProviderCtx) => {
+export const account = (ctx: ProviderCtx) => {
   const id = String(ctx.values.ad_account_id ?? '')
     .trim()
     .replace(/^act_/, '');
   if (!/^\d+$/.test(id)) throw new ProviderError('Ad account ID must be digits (act_ is optional)', true);
   return `act_${id}`;
 };
-const auth = (ctx: ProviderCtx) => ({ authorization: `Bearer ${String(ctx.values.access_token ?? '')}` });
+export const auth = (ctx: ProviderCtx) => ({
+  authorization: `Bearer ${String(ctx.values.access_token ?? '')}`,
+});
 
 interface Insight {
   campaign_id: string;
@@ -47,7 +49,7 @@ export const facebookCosts: ProviderDef = {
       type: 'text',
       secret: true,
       required: true,
-      hint: 'A system user token with ads_read.',
+      hint: 'A system user token with ads_read (ads_management too if ad set rules pause ad sets).',
     },
     { key: 'api_version', label: 'API version', type: 'text', default: DEFAULT_VERSION },
     { key: 'interval_min', label: 'Update costs every (minutes)', type: 'number', default: 20 },
