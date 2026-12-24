@@ -199,14 +199,30 @@ function filterInput(ctx: Ctx): FilterInput {
 }
 
 async function limitOk(ctx: Ctx, flow: CompiledFlow, limits: ReturnType<typeof flowFilters>['limits']) {
-  for (const f of limits) {
+  const slots = limits.map((f) => {
     const period = f.def.period ?? 'day';
     const { day, hour } = wallTime(ctx.now, 'UTC');
     const bucket = period === 'total' ? 'all' : period === 'hour' ? `${day}T${hour}` : day;
-    const ttl = period === 'total' ? null : period === 'hour' ? 7200 : 172800;
-    const n = await ctx.deps.store.incr(`lim:${flow.id}:${bucket}`, ttl);
-    if (n > (f.def.max ?? 0)) {
-      ctx.log.push(`  Limit ${f.def.max} per ${period} reached (${n - 1})`);
+    return {
+      key: `lim:${flow.id}:${bucket}`,
+      ttl: period === 'total' ? null : period === 'hour' ? 7200 : 172800,
+      max: f.def.max ?? 0,
+      period,
+    };
+  });
+  // Look first, count after: a click that one limit turns away must not use up the others.
+  for (const l of slots) {
+    const used = await ctx.deps.store.get(l.key);
+    if (used >= l.max) {
+      ctx.log.push(`  Limit ${l.max} per ${l.period} reached (${used})`);
+      return false;
+    }
+  }
+  for (const l of slots) {
+    const n = await ctx.deps.store.incr(l.key, l.ttl);
+    if (n > l.max) {
+      // Another click took the last place between the look and the count.
+      ctx.log.push(`  Limit ${l.max} per ${l.period} reached (${n - 1})`);
       return false;
     }
   }

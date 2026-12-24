@@ -6,6 +6,7 @@ import { GeoDb } from '@aft/geo';
 import { buildRouter } from './app.js';
 import { RouterConfig } from './config.js';
 import { RedisStore } from './redis-store.js';
+import { ResilientStore } from './resilient-store.js';
 import { SpillWriter } from './spill.js';
 
 const config = env();
@@ -21,7 +22,9 @@ redis.on('error', () => undefined);
 // process's memory (fine for one router process; install Redis before scaling out).
 let store: ClickStore;
 if (await pingRedis(redis)) {
-  store = new RedisStore(redis);
+  store = new ResilientStore(new RedisStore(redis), new MemoryStore(), (err) =>
+    logger.warn({ err }, 'Redis call failed: using process memory until it answers again'),
+  );
   logger.info('click store: redis');
 } else {
   store = new MemoryStore();

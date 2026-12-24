@@ -127,6 +127,12 @@ describe.skipIf(!url)('click router (integration)', () => {
     await pool?.end();
   });
 
+  it('routes a click whose cookie has a malformed %-escape', async () => {
+    const res = await click('/main1?fbclid=F1', { cookie: '_aftv=%E0%A4%A; other=1' });
+    expect(res.statusCode).toBe(200);
+    events.splice(0); // the next test reads the first event
+  });
+
   it('serves a local landing with macros, records the click and the LP click', async () => {
     const res = await click('/main1?fbclid=F1&placement=feed&utm_x=1');
     expect(res.statusCode).toBe(200);

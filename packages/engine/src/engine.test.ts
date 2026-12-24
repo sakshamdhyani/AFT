@@ -625,6 +625,30 @@ describe('runClick', () => {
     expect(flows).toEqual(['1', '1', '2', '2']);
   });
 
+  it('a click turned away by one limit does not use up the other limits', async () => {
+    const c = compileCampaign(
+      raw([
+        {
+          id: 1,
+          filters: [
+            { type: 'limit', period: 'hour', max: 5 },
+            { type: 'limit', period: 'day', max: 1 },
+          ],
+          schema: 'redirect',
+          redirect_url: 'https://a.com/',
+        },
+        { id: 2, schema: 'redirect', redirect_url: 'https://b.com/' },
+      ]),
+    );
+    const d = deps();
+    const flows = [];
+    for (let i = 0; i < 4; i++) flows.push((await runClick(c, input(), enr(), d)).click!.flow_id);
+    expect(flows).toEqual(['1', '2', '2', '2']);
+    // Only the one accepted click was counted against the hourly limit.
+    const hourKeys = [...(d.store as MemoryStore)['kv'].keys()].filter((k) => k.includes('T'));
+    expect(await d.store.get(hourKeys[0]!)).toBe(1);
+  });
+
   it('uniqueness, cookies and cost models', async () => {
     const c = compileCampaign(
       raw([{ id: 1, schema: 'action', action: 'do_nothing' }], {

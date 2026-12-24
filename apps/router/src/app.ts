@@ -81,7 +81,15 @@ function parseCookies(h: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (h ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    const raw = part.slice(i + 1).trim();
+    let value = raw;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      // malformed %-escape: keep the raw text instead of failing the click
+    }
+    out[part.slice(0, i).trim()] = value;
   }
   return out;
 }
@@ -110,8 +118,11 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
   app.get('/healthz', async () => ({ status: 'ok' }));
   app.get('/readyz', async (_req, reply) => {
     const [db, redis] = await Promise.all([opts.checks.db(), opts.checks.redis()]);
+    // With the engine on, clicks still work without Redis (process memory), so that is
+    // reported as degraded but stays ready.
     const ok = db && (redis || !!opts.engine);
-    return reply.status(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', checks: { db, redis } });
+    const status = ok ? (redis ? 'ok' : 'degraded') : 'degraded';
+    return reply.status(ok ? 200 : 503).send({ status, checks: { db, redis } });
   });
 
   const e = opts.engine;

@@ -362,7 +362,7 @@ async function campaignAdsets(
 ): Promise<{ adsets: Set<string>; fbCampaigns: Set<string> }> {
   const r = await pool.query<{ adset_id: string; fb_campaign: string }>(
     `select distinct ${adsetColumn(rule.adset_param)} as adset_id, coalesce(k.ad_campaign_id, '') as fb_campaign
-     from clicks k where k.campaign_id = $1 and k.created_at > now() - interval '30 days' limit 20000`,
+     from clicks k where k.campaign_id = $1 and k.created_at > now() - interval '30 days'`,
     [rule.campaign_id],
   );
   const adsets = new Set<string>();

@@ -40,6 +40,7 @@ export const envSchema = z.object({
     .enum(['true', 'false', '1', '0'])
     .default('true')
     .transform((v) => v === 'true' || v === '1'),
+  /** Reserved (docs/build/01 §): not read yet; a router is one process and needs its own AFT_ROUTER_ID. */
   ROUTER_WORKERS: z.union([z.literal('auto'), z.coerce.number().int().min(1)]).default('auto'),
   /** Click API calls per token per minute, per router process (0 = no limit). */
   CLICK_API_RATE: z.coerce.number().int().min(0).default(6000),

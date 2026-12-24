@@ -31,12 +31,22 @@ export interface GridEntity {
   searchSql: (n: number) => string;
 }
 
+/** True for an IANA zone name this runtime knows. */
+function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const gridRequestSchema = z.object({
   range: z
     .object({
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/),
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/),
-      tz: z.string().default('UTC'),
+      tz: z.string().default('UTC').refine(validTimeZone, 'Unknown time zone'),
     })
     .optional(),
   columns: z.array(z.string()).max(120).default([]),
