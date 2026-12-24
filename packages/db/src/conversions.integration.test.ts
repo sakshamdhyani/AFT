@@ -186,6 +186,23 @@ describe.skipIf(!url)('conversions (integration)', () => {
     expect(neg.revenue).toBe(-5);
   });
 
+  it('keeps the revenue of a conversion when a later postback has no payout', async () => {
+    // eurOffer takes its payout from the postback; its fixed payout (10 EUR) is only a fallback.
+    const subid = await makeClick({ offer: ids.eurOffer, campaign: ids.cpsCampaign });
+    const first = await post({ subid, status: 'lead', payout: '7', currency: 'USD', tid: 'k1' });
+    expect(first).toMatchObject({ result: 'created', revenue: 7 });
+    const up = await post({ subid, status: 'sale', tid: 'k1' });
+    expect(up).toMatchObject({ result: 'updated', typeKey: 'sale', revenue: 7 });
+    const row = await pool.query(
+      'select revenue::float as revenue, revenue_original::float as original, currency_original from conversions where subid = $1',
+      [subid],
+    );
+    expect(row.rows[0]).toMatchObject({ revenue: 7, original: 7, currency_original: 'USD' });
+    // A postback that does carry a payout still changes it.
+    const again = await post({ subid, status: 'sale', payout: '9', currency: 'USD', tid: 'k1' });
+    expect(again).toMatchObject({ result: 'updated', revenue: 9 });
+  });
+
   it('reports unknown status and subid, retries missing clicks and logs every postback', async () => {
     const ctx = await loadConvContext(pool);
     expect((await processPostback(pool, ctx, pb({ subid: 'X', status: 'nope' }))).result).toBe(
@@ -262,6 +279,40 @@ describe.skipIf(!url)('conversions (integration)', () => {
     r = await sendDueS2s(pool, { fetchImpl, allowPrivate: true });
     expect(r.failed).toBe(2);
     expect(calls.length).toBe(6);
+  });
+
+  it('checks every S2S redirect hop, so a public server cannot bounce to a private address', async () => {
+    const subid = await makeClick();
+    await post({ subid, status: 'sale' });
+    await pool.query(`update s2s_jobs set url = 'http://93.184.216.34/pb'`);
+    const calls: string[] = [];
+    const fetchImpl = (async (u: URL | string, init?: RequestInit) => {
+      calls.push(`${String(u)} ${init?.redirect}`);
+      return new Response('', { status: 302, headers: { location: 'http://169.254.169.254/latest/' } });
+    }) as typeof fetch;
+    const r = await sendDueS2s(pool, { fetchImpl });
+    expect(r.failed).toBe(2);
+    expect(calls.every((c) => c.startsWith('http://93.184.216.34/pb manual'))).toBe(true);
+    const log = await pool.query<{ error: string }>(
+      'select error from s2s_postback_log order by id desc limit 1',
+    );
+    expect(log.rows[0]!.error).toMatch(/private or unresolvable/);
+  });
+
+  it('follows a redirect to another public address', async () => {
+    const subid = await makeClick();
+    await post({ subid, status: 'sale' });
+    await pool.query(`update s2s_jobs set url = 'http://93.184.216.34/pb'`);
+    const urls: string[] = [];
+    const fetchImpl = (async (u: URL | string) => {
+      urls.push(String(u));
+      return urls.length % 2
+        ? new Response('', { status: 301, headers: { location: 'https://93.184.216.35/final' } })
+        : new Response('ok', { status: 200 });
+    }) as typeof fetch;
+    const r = await sendDueS2s(pool, { fetchImpl });
+    expect(r.sent).toBe(2);
+    expect(urls).toContain('https://93.184.216.35/final');
   });
 
   it('computes ECB cross rates', async () => {

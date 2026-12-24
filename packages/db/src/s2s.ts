@@ -4,6 +4,8 @@ import { hostAllowed } from '@aft/engine';
 /** Delay before attempt 2, 3, 4, 5 (docs/build/05 §6). */
 export const S2S_BACKOFF_S = [60, 300, 1800, 7200, 21600];
 export const S2S_MAX_ATTEMPTS = 5;
+/** Redirects followed per attempt, each one checked like the first URL. */
+export const S2S_MAX_REDIRECTS = 5;
 
 interface Job {
   id: string;
@@ -61,34 +63,50 @@ async function sendOne(
   let error: string | null = null;
   let permanent = false;
   try {
-    const u = new URL(j.url);
-    if (!/^https?:$/.test(u.protocol)) {
-      permanent = true;
-      throw new Error('Only http and https URLs can be called');
-    }
-    if (!opts.allowPrivate && !(await hostAllowed(u.hostname))) {
-      permanent = true;
-      throw new Error('The URL points to a private or unresolvable address');
-    }
+    let u = new URL(j.url);
     const f = opts.fetchImpl ?? fetch;
-    let r: Response;
-    if (j.method === 'POST') {
-      const form = u.search.slice(1);
+    const signal = AbortSignal.timeout(timeoutMs);
+    let method: 'GET' | 'POST' = j.method;
+    let form = '';
+    if (method === 'POST') {
+      form = u.search.slice(1);
       u.search = '';
-      r = await f(u, {
-        method: 'POST',
-        body: form,
-        headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'AFT-S2S/1.0' },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } else {
-      r = await f(u, {
-        headers: { 'user-agent': 'AFT-S2S/1.0' },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
     }
+    let r: Response | undefined;
+    // Redirects are followed by hand so that every hop passes the same checks as the first URL:
+    // a public server must not be able to bounce the request to a private address.
+    for (let hop = 0; hop <= S2S_MAX_REDIRECTS; hop++) {
+      if (!/^https?:$/.test(u.protocol)) {
+        permanent = true;
+        throw new Error('Only http and https URLs can be called');
+      }
+      if (!opts.allowPrivate && !(await hostAllowed(u.hostname))) {
+        permanent = true;
+        throw new Error('The URL points to a private or unresolvable address');
+      }
+      r = await f(
+        u,
+        method === 'POST'
+          ? {
+              method: 'POST',
+              body: form,
+              headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'AFT-S2S/1.0' },
+              redirect: 'manual',
+              signal,
+            }
+          : { headers: { 'user-agent': 'AFT-S2S/1.0' }, redirect: 'manual', signal },
+      );
+      const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+      if (!next) break;
+      if (hop === S2S_MAX_REDIRECTS) {
+        permanent = true;
+        throw new Error(`More than ${S2S_MAX_REDIRECTS} redirects`);
+      }
+      u = new URL(next, u);
+      // As browsers and fetch do: 301, 302 and 303 turn a POST into a GET; 307 and 308 keep it.
+      if (method === 'POST' && [301, 302, 303].includes(r.status)) method = 'GET';
+    }
+    if (!r) throw new Error('No response');
     httpStatus = r.status;
     body = (await r.text().catch(() => '')).slice(0, 1000);
   } catch (e) {

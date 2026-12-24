@@ -158,6 +158,8 @@ interface ConvRow {
   created_at: Date;
   type_key: string;
   revenue: string;
+  revenue_original: string;
+  currency_original: string;
   cost_override: string | null;
 }
 
@@ -240,6 +242,21 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
       country: click.country?.trim() || null,
     };
 
+    const tid = (p.tid ?? '').trim().slice(0, 200);
+    const key = await client.query<{ conversion_created_at: Date; conversion_id: string }>(
+      'select conversion_created_at, conversion_id::text from conversion_keys where subid = $1 and tid = $2',
+      [subid, tid],
+    );
+    let prev: ConvRow | undefined;
+    if (key.rows[0]) {
+      prev = (
+        await client.query<ConvRow>(
+          'select id::text, created_at, type_key, revenue, revenue_original::text, currency_original, cost_override from conversions where created_at = $1 and id = $2',
+          [key.rows[0].conversion_created_at, key.rows[0].conversion_id],
+        )
+      ).rows[0];
+    }
+
     // Revenue (05 §4 step 3).
     const offer = click.offer_id
       ? (
@@ -258,7 +275,13 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
     const payoutParam = num(p.payout);
     let amount: number;
     let currency: string;
-    if (payoutParam !== null && (!offer || offer.payout_from_param || offer.payout_type === 'cpc')) {
+    // A later postback for the same conversion that carries no payout (status-only, for example
+    // lead → approved) keeps the revenue it already has instead of falling back to the offer's.
+    const keepRevenue = !!prev && payoutParam === null;
+    if (keepRevenue) {
+      amount = Number(prev!.revenue_original);
+      currency = prev!.currency_original.trim().toUpperCase();
+    } else if (payoutParam !== null && (!offer || offer.payout_from_param || offer.payout_type === 'cpc')) {
       amount = payoutParam;
       currency = (p.currency || offer?.currency || ctx.rates.base).trim().toUpperCase();
     } else if (offer && offer.payout_type === 'cpa') {
@@ -268,10 +291,10 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
       amount = 0;
       currency = ctx.rates.base;
     }
-    const converted = toBase(ctx.rates, amount, currency);
-    const revenue = Math.round((converted ?? amount) * 1e6) / 1e6;
+    const converted = keepRevenue ? Number(prev!.revenue) : toBase(ctx.rates, amount, currency);
+    const revenue = keepRevenue ? Number(prev!.revenue) : Math.round((converted ?? amount) * 1e6) / 1e6;
     const notes: string[] = [];
-    if (converted === null) notes.push(`no ${currency} rate, revenue kept unconverted`);
+    if (!keepRevenue && converted === null) notes.push(`no ${currency} rate, revenue kept unconverted`);
 
     // Conversion time: the `date` param, never before the click nor in the future.
     const received = new Date(input.receivedAt);
@@ -279,20 +302,6 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
     if (convAt < click.created_at) convAt = click.created_at;
     if (convAt > received) convAt = received;
 
-    const tid = (p.tid ?? '').trim().slice(0, 200);
-    const key = await client.query<{ conversion_created_at: Date; conversion_id: string }>(
-      'select conversion_created_at, conversion_id::text from conversion_keys where subid = $1 and tid = $2',
-      [subid, tid],
-    );
-    let prev: ConvRow | undefined;
-    if (key.rows[0]) {
-      prev = (
-        await client.query<ConvRow>(
-          'select id::text, created_at, type_key, revenue, cost_override from conversions where created_at = $1 and id = $2',
-          [key.rows[0].conversion_created_at, key.rows[0].conversion_id],
-        )
-      ).rows[0];
-    }
     const rawParams = Object.fromEntries(Object.entries(input.params).slice(0, 100));
     const rollup = new Rollup();
     let result: PostbackResult;
