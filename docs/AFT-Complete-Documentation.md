@@ -1895,9 +1895,7 @@ https:// {
     reverse_proxy api:8081      # api serves both /admin/api/* and the built SPA, and checks the host's admin_access
   }
   handle {
-    reverse_proxy router:8080 {
-      header_up X-Forwarded-For {remote_host}
-    }
+    reverse_proxy router:8080   # Caddy sets X-Forwarded-For itself; {remote_host} is empty for HTTP/3 early data
   }
 }
 

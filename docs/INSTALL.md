@@ -478,19 +478,25 @@ ssh -L 4000:127.0.0.1:4000 root@SERVER
 then open `http://127.0.0.1:4000/admin` on your computer.
 
 **Visitor IP shows as 127.0.0.1 (or the same IP for everyone).**
-The router only trusts the `X-Forwarded-For` header from Caddy on the same server, and AFT's
-Caddyfile sets that header to the real visitor IP. If the IP is 127.0.0.1, the request did not go
-through AFT's Caddyfile. Check:
+Installs made with AFT 1.1.2 or older have a line in the Caddyfile that loses the IP of returning
+visitors on HTTP/3. `aft update` does not change the Caddyfile, so remove the line once:
+
+```bash
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
+sudo sed -i '/header_up X-Forwarded-For {remote_host}/d' /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy
+```
+
+Clicks already logged as 127.0.0.1 keep that IP. If new clicks still show it, the request did not
+come straight from the visitor to AFT's Caddy. Check:
 
 ```bash
 head -1 /etc/caddy/Caddyfile                 # should say: # AFT reverse proxy
-grep -n 'header_up X-Forwarded-For' /etc/caddy/Caddyfile
-sudo ss -ltnp 'sport = :443'                  # should be caddy
+sudo ss -lntup '( sport = :80 or sport = :443 )'   # should be caddy only
 ```
 
 If the Caddyfile is not AFT's, or something else (nginx, an old Caddy) is in front, run the installer
-again, which writes the Caddyfile, or copy the `header_up X-Forwarded-For {remote_host}` line from
-`deploy/Caddyfile.template` into your own config and reload Caddy (`sudo systemctl reload caddy`).
+again, which writes the Caddyfile.
 If every visitor shows a Cloudflare IP instead, tick **Behind the Cloudflare proxy** on the domain.
 
 **The setup link does not open.**

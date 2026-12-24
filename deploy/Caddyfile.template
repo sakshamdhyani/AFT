@@ -16,10 +16,10 @@
 		reverse_proxy 127.0.0.1:__API_PORT__
 	}
 	handle {
-		# The visitor IP replaces any X-Forwarded-For the client sent (the router trusts 127.0.0.1 only).
-		reverse_proxy 127.0.0.1:__ROUTER_PORT__ {
-			header_up X-Forwarded-For {remote_host}
-		}
+		# Caddy sets X-Forwarded-For to the visitor IP itself and drops any value the client sent.
+		# Do not add "header_up X-Forwarded-For {remote_host}": that placeholder is empty for HTTP/3
+		# early data (returning visitors), and those clicks are then logged as 127.0.0.1.
+		reverse_proxy 127.0.0.1:__ROUTER_PORT__
 	}
 }
 
