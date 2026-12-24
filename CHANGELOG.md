@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.2 (2026-12-24)
+
+### Fixed
+
+- Clicks keep working when Redis fails while the router is running: it uses its own memory until Redis
+  answers again, instead of returning an error. `/readyz` then reports `degraded` but stays ready.
+- A malformed cookie no longer makes a click fail.
+- Flow limits: a click turned away by one limit no longer uses up the flow's other limits.
+- Ad set rules find every ad set of the last 30 days; the lookup stopped at 20,000 rows before.
+- A later postback for the same conversion without a payout (for example lead to approved) keeps the
+  revenue it already has, instead of going back to the offer's fixed payout.
+- Grids answer an unknown time zone with a clear 400 error instead of a 500.
+
+### Security
+
+- S2S postbacks check every redirect, not only the first URL, so another server cannot send the
+  request on to a private address. At most 5 redirects are followed.
+
 ## 1.1.1 (2026-12-17)
 
 ### Fixed
