@@ -7,6 +7,9 @@
 - Clicks from returning visitors on HTTP/3 are logged with their real IP instead of 127.0.0.1, so
   country and city are filled in. Existing servers need a one-time Caddyfile change: see
   "Visitor IP shows as 127.0.0.1" in `docs/INSTALL.md`.
+- Visitors are no longer all marked as using a proxy behind Caddy 2.10 or newer, which adds its own
+  `Via` header to every request. The `Web proxy` filter and the Proxies column work again for new
+  clicks; clicks already logged keep their flag.
 
 ## 1.1.2 (2026-12-24)
 

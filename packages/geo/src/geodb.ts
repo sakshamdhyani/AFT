@@ -328,7 +328,25 @@ export function verifyReader(def: GeoDbDef, reader: GeoReader): string | null {
 
 export { GEO_FIELDS };
 
+/**
+ * `Via` without the hop our own Caddy adds (2.10+ appends e.g. `1.1 Caddy` to every request it
+ * passes on). Only the last hop is ours; anything before it came with the visitor's request.
+ */
+function visitorVia(via: string | string[] | undefined): string {
+  const hops = (Array.isArray(via) ? via.join(',') : (via ?? ''))
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
+  if (/^\S+ caddy$/i.test(hops.at(-1) ?? '')) hops.pop();
+  return hops.join(', ');
+}
+
 /** Proxy hints from headers (a proxy DB adds to this). */
 export function proxyFromHeaders(headers: Record<string, string | string[] | undefined>): boolean {
-  return !!(headers['via'] || headers['forwarded'] || headers['x-proxy-id'] || headers['proxy-connection']);
+  return !!(
+    visitorVia(headers['via']) ||
+    headers['forwarded'] ||
+    headers['x-proxy-id'] ||
+    headers['proxy-connection']
+  );
 }

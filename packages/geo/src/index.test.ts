@@ -9,7 +9,7 @@ describe('ipVersion', () => {
   });
 });
 
-import { createBotChecker, parseReferrer, parseUa, primaryLanguage, Lru } from './index.js';
+import { createBotChecker, parseReferrer, parseUa, primaryLanguage, proxyFromHeaders, Lru } from './index.js';
 
 describe('parseUa', () => {
   it('reads an iPhone', () => {
@@ -63,6 +63,19 @@ describe('createBotChecker', () => {
       ),
     ).toBeNull();
     expect(createBotChecker().check('')).toBeNull();
+  });
+});
+
+describe('proxyFromHeaders', () => {
+  it('ignores the Via hop of our own Caddy, keeps the hops of real proxies', () => {
+    expect(proxyFromHeaders({})).toBe(false);
+    for (const via of ['1.1 Caddy', '2.0 Caddy', '3.0 Caddy', ['1.1 Caddy']])
+      expect(proxyFromHeaders({ via })).toBe(false);
+    expect(proxyFromHeaders({ via: '1.1 squid' })).toBe(true);
+    expect(proxyFromHeaders({ via: '1.1 proxy.example (squid/6.1), 2.0 Caddy' })).toBe(true);
+    // A visitor's own Caddy proxy in front of ours still counts.
+    expect(proxyFromHeaders({ via: '1.1 Caddy, 2.0 Caddy' })).toBe(true);
+    expect(proxyFromHeaders({ via: '1.1 Caddy', forwarded: 'for=203.0.113.5' })).toBe(true);
   });
 });
 
