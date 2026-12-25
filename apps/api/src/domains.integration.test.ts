@@ -202,8 +202,11 @@ describe.skipIf(!url)('domains and geo (integration)', () => {
       status: 'not_installed',
       recommended: true,
       needs_key: false,
-      used_for: ['country', 'region', 'city'],
+      used_for: [],
     });
+    // The user's own files come first by default.
+    const main = list.items.find((d: { code: string }) => d.code === 'main_geo');
+    expect(main).toMatchObject({ source: 'folder', used_for: ['country', 'region', 'city', 'isp'] });
     expect(list.fields.map((f: { key: string }) => f.key)).toContain('connection_type');
 
     expect((await call(admin, 'PATCH', '/geo-dbs/dbip_city_lite', { license_key: 'x' })).statusCode).toBe(
@@ -233,7 +236,7 @@ describe.skipIf(!url)('domains and geo (integration)', () => {
     expect(map.json().field_sources).toMatchObject({
       country: 'ip2l_lite_db11',
       proxy: null,
-      city: 'dbip_city_lite',
+      city: 'main_geo',
     });
 
     expect((await call(admin, 'GET', '/geo-lookup?ip=nope')).statusCode).toBe(422);
