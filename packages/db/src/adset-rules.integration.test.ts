@@ -31,6 +31,7 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
   let calls: { method: string; url: string; body: string }[] = [];
   let telegram: string[] = [];
   let throttle = false;
+  let tokenExpired = false;
   let failPause = false;
   let accountCurrency = 'USD';
 
@@ -43,6 +44,8 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
       telegram.push(JSON.parse(body).text);
       return jsonRes({ ok: true });
     }
+    if (tokenExpired)
+      return jsonRes({ error: { message: 'Session has expired', code: 190, error_subcode: 463 } }, 400);
     if (throttle) return jsonRes({ error: { message: 'User request limit reached', code: 17 } }, 400);
     const path = u.pathname.replace(/^\/v\d+\.\d+/, '');
     if (path === '/act_42' && method === 'GET')
@@ -223,6 +226,24 @@ describe.skipIf(!url)('ad set rules (integration)', () => {
     expect(telegram[0]).toContain('could not pause');
     const rule = await pool.query(`select last_error from adset_rules where id = $1`, [ids.rule]);
     expect(rule.rows[0].last_error).toContain('could not be paused');
+  });
+
+  it('alerts on every run while the Facebook token is expired', async () => {
+    tokenExpired = true;
+    try {
+      for (let i = 1; i <= 2; i++) {
+        await pool.query(`delete from settings where key = 'rules.next_run_at'`);
+        const r = await runAdsetRules(pool, { key, fetch: fakeFetch });
+        expect(r.results[0]).toMatchObject({ token_expired: true, paused: 0 });
+        expect(telegram).toHaveLength(i);
+        expect(telegram[i - 1]).toMatch(/Facebook token expired.*"FB"[\s\S]*Campaign A/);
+      }
+      // Between checks nothing is sent.
+      await runAdsetRules(pool, { key, fetch: fakeFetch });
+      expect(telegram).toHaveLength(2);
+    } finally {
+      tokenExpired = false;
+    }
   });
 
   it('backs off when Facebook throttles', async () => {

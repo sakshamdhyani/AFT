@@ -101,7 +101,8 @@ The server needs outbound HTTPS to:
   distribution's mirrors, for packages
 - `acme-v02.api.letsencrypt.org`, for certificates
 - `api.ipify.org` or `ifconfig.me`, only if the public IP cannot be read from the network setup
-- `www.ecb.europa.eu`, for daily exchange rates (needed when you use more than one currency)
+- `www.ecb.europa.eu`, for daily exchange rates (needed when you use more than one currency), and
+  `api.exchangerate.host` when you add a key for it
 - `lite.ip2location.com` and `download.db-ip.com`, for geo databases
 - and, only if you use them: `graph.facebook.com`, the Google Ads and TikTok APIs,
   `api.telegram.org`, `api.cloudflare.com`, `api.namecheap.com`, and your traffic sources' S2S
@@ -138,8 +139,8 @@ None of these are needed to install or run AFT:
   rules that pause ad sets. Costs alone need only `ads_read`.
 - **Google Ads or TikTok** credentials: for their costs and conversions.
 - **Telegram bot** (made with @BotFather) and a chat ID: for ad set rule alerts.
-- **Ad account currencies**: rates for currencies the ECB does not publish (VND, for example),
-  under Settings → Rules and alerts → Ad account currencies.
+- **Ad account currencies**: a free exchangerate.host access key, for daily rates of currencies the ECB
+  does not publish (VND, for example), under Settings → Rules and alerts → Ad account currencies.
 - **Cloudflare or Namecheap API access**: lets AFT create A records for you.
 
 ---

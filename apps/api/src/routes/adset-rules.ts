@@ -8,6 +8,8 @@ import {
   loadRates,
   loadRulesSettings,
   manualRates,
+  ratesApi,
+  refreshDailyRates,
   RULE_SELECT,
   RULE_WINDOWS,
   resumeAdset,
@@ -49,6 +51,16 @@ const settingsBody = z.object({
   /** Base-currency units per 1 unit, for currencies the ECB does not publish (VND…). Absent keeps them. */
   manual_rates: z
     .record(z.string().regex(/^[A-Za-z]{3}$/, 'A 3-letter currency code'), z.number().positive().max(1e9))
+    .optional(),
+  /** exchangerate.host access key. Empty keeps the saved one; null removes it. */
+  rates_api_key: z
+    .union([
+      z
+        .string()
+        .trim()
+        .regex(/^([A-Za-z0-9]{16,64})?$/, 'The access key from your exchangerate.host dashboard'),
+      z.null(),
+    ])
     .optional(),
   telegram_chat_id: z
     .string()
@@ -348,7 +360,9 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
     const fetched = await deps.pool.query<{ currency: string }>(
       'select trim(currency) as currency from exchange_rates order by 1',
     );
+    const api = await ratesApi(deps.pool);
     return {
+      rates_api: { key_set: !!api.key, ok_at: api.state.ok_at, error: api.key ? api.state.error : null },
       enabled: s.enabled,
       interval_min: s.interval_min,
       next_run_at: iso(s.next_run_at),
@@ -382,6 +396,15 @@ export const adsetRuleRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app
         );
         await setSetting(deps.pool, 'rates.manual', rates);
         clearRatesCache();
+      }
+      if (b.rates_api_key === null)
+        await deps.pool.query(`delete from settings where key in ('rates.api_key', 'rates.api_state')`);
+      else if (b.rates_api_key) {
+        await setSetting(deps.pool, 'rates.api_key', encryptText(b.rates_api_key, key()));
+        // Used at once, so a wrong key shows here; the error is part of the answer.
+        await refreshDailyRates(deps.pool, { key: key(), force: true }).catch((err) =>
+          req.log.warn({ err: err instanceof Error ? err.message : err }, 'currency rates not updated'),
+        );
       }
       if (b.telegram_bot_token === null) await setSetting(deps.pool, 'telegram.bot_token', '');
       else if (b.telegram_bot_token)

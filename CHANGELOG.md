@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Exchange rates for 170+ currencies, VND included, from exchangerate.host once a day. Add a free access key
+  in Settings → Rules and alerts. Without a key, or when it fails, the ECB rates are used as before.
+- When an account's Facebook token has expired, Telegram gets a message on every ad set rule check until a new
+  token is saved.
+
 ## 1.1.4 (2026-12-25)
 
 ### Added

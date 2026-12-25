@@ -20,6 +20,11 @@ export class FacebookThrottled extends ProviderError {
   }
 }
 
+/** The access token expired or was revoked: nothing works until a new one is saved. */
+export class FacebookTokenExpired extends ProviderError {}
+/** Graph error code for an access token that is no longer valid. */
+const TOKEN_EXPIRED_CODE = 190;
+
 interface Usage {
   call_count?: number;
   total_cputime?: number;
@@ -77,6 +82,8 @@ async function graph<T>(ctx: ProviderCtx, url: string, what: string, init?: Requ
         `${what}: Facebook rate limit (${code}): ${msg}`,
         Math.max(usage.waitMin, 15),
       );
+    if (code === TOKEN_EXPIRED_CODE)
+      throw new FacebookTokenExpired(`${what}: the access token expired: ${msg}`, true);
     throw new ProviderError(
       `${what}: ${res.status} ${msg}`,
       res.status === 400 || res.status === 401 || res.status === 403,

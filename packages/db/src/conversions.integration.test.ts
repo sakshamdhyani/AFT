@@ -9,7 +9,9 @@ import {
   retryPostbacks,
   type PostbackInput,
 } from './conversions.js';
-import { crossRates, parseEcb, refreshRates } from './currency.js';
+import { randomBytes } from 'node:crypto';
+import { encryptText } from '@aft/config';
+import { crossRates, parseEcb, refreshDailyRates, refreshRates } from './currency.js';
 import { applyPostbacks, parseLines } from './ingest.js';
 import { migrate, resetSchema } from './migrate.js';
 import { ensureConversionPartitions } from './partitions.js';
@@ -325,5 +327,35 @@ describe.skipIf(!url)('conversions (integration)', () => {
     expect(written).toBe(3);
     const eur = await pool.query(`select rate_to_base from exchange_rates where currency = 'EUR'`);
     expect(Number(eur.rows[0].rate_to_base)).toBeCloseTo(1.08);
+  });
+
+  it('takes rates from exchangerate.host once a day, and retries sparingly after an error', async () => {
+    const key = randomBytes(32);
+    await pool.query(`insert into settings (key, value) values ('rates.api_key', $1::jsonb)`, [
+      JSON.stringify(encryptText('a'.repeat(32), key)),
+    ]);
+    let calls = 0;
+    let body: unknown = { success: true, source: 'USD', quotes: { USDVND: 25000, USDINR: 90 } };
+    const fakeFetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify(body));
+    }) as typeof fetch;
+    const t0 = Date.now();
+    const at = (h: number) =>
+      refreshDailyRates(pool, { key, fetch: fakeFetch, now: new Date(t0 + h * 3_600_000) });
+
+    expect(await at(0)).toEqual({ written: 3, error: null });
+    const vnd = await pool.query(`select rate_to_base from exchange_rates where currency = 'VND'`);
+    expect(Number(vnd.rows[0].rate_to_base)).toBeCloseTo(1 / 25000, 9);
+    expect(await at(23)).toEqual({ written: 0, error: null });
+    expect(calls).toBe(1);
+
+    body = { success: false, error: { code: 104, info: 'Monthly limit reached' } };
+    expect((await at(24)).error).toMatch(/Monthly limit reached/);
+    await at(25);
+    expect(calls).toBe(2);
+    await at(32);
+    expect(calls).toBe(3);
+    await pool.query(`delete from settings where key in ('rates.api_key', 'rates.api_state')`);
   });
 });

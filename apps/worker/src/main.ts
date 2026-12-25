@@ -8,7 +8,7 @@ import {
   createRedis,
   ensureClickPartitions,
   ensureConversionPartitions,
-  refreshRates,
+  refreshDailyRates,
   retryPostbacks,
   sendDueS2s,
   ingestSpill,
@@ -190,8 +190,9 @@ async function ipFilesTick() {
 
 async function rates() {
   try {
-    const n = await jobs.track('rates', () => refreshRates(pool));
-    if (n) logger.info({ rates: n }, 'currency rates updated');
+    const r = await jobs.track('rates', () => refreshDailyRates(pool, { key: geoKey }));
+    if (r.written) logger.info({ rates: r.written }, 'currency rates updated');
+    if (r.error) logger.warn({ err: r.error }, 'exchangerate.host rates not updated');
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : err }, 'currency rates not updated');
   }

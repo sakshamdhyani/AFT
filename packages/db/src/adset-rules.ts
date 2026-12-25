@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { decryptText } from '@aft/config';
 import {
   FacebookThrottled,
+  FacebookTokenExpired,
   fbAccountInfo,
   fbAdsetSpend,
   fbAdsetStatuses,
@@ -322,6 +323,45 @@ export interface RuleRunResult {
   paused: number;
   failed: number;
   error: string | null;
+  /** The account's Facebook token no longer works. */
+  token_expired: boolean;
+}
+
+export function formatTokenAlert(account: string, campaigns: string[]): string {
+  const shown = campaigns.slice(0, 20).join(', ');
+  const more = campaigns.length > 20 ? ` and ${campaigns.length - 20} more` : '';
+  return `Facebook token expired: AFT cannot check the account "${account}".
+Ad set rules are not working for: ${shown}${more}. Ads keep spending and nothing is paused.
+Add a new token in Integrations → Facebook costs. This message repeats on every check until then.`;
+}
+
+/** One message per account whose token expired, on every run; a failed send is made up by the next run. */
+async function sendTokenAlerts(
+  pool: pg.Pool,
+  results: RuleRunResult[],
+  opts: RunOptions,
+): Promise<{ sent: number; failed: number }> {
+  const out = { sent: 0, failed: 0 };
+  const ids = results.filter((r) => r.token_expired).map((r) => r.rule_id);
+  if (!ids.length) return out;
+  const target = telegramTarget(await loadRulesSettings(pool), opts.key);
+  if (!target) return out;
+  const accounts = await pool.query<{ name: string; campaigns: string[] }>(
+    `select a.name, array_agg(coalesce(c.name, '#' || r.campaign_id) order by r.id) as campaigns
+     from adset_rules r join integration_accounts a on a.id = r.integration_account_id
+       left join campaigns c on c.id = r.campaign_id
+     where r.id = any($1::bigint[]) group by a.id, a.name order by a.id`,
+    [ids],
+  );
+  for (const a of accounts.rows) {
+    try {
+      await sendTelegram(target, formatTokenAlert(a.name, a.campaigns), opts.fetch);
+      out.sent++;
+    } catch {
+      out.failed++;
+    }
+  }
+  return out;
 }
 
 async function loadAccount(pool: pg.Pool, id: string): Promise<IntegrationAccountRow | null> {
@@ -414,9 +454,13 @@ async function checkAccount(
     paused: 0,
     failed: 0,
     error: null,
+    token_expired: false,
   }));
-  const fail = async (msg: string) => {
-    for (const res of results) res.error = msg;
+  const fail = async (msg: string, tokenExpired = false) => {
+    for (const res of results) {
+      res.error = msg;
+      res.token_expired = tokenExpired;
+    }
     await pool.query(
       `update adset_rules set last_run_at = now(), last_error = $2 where id = any($1::bigint[])`,
       [rules.map((r) => r.id), msg],
@@ -570,6 +614,7 @@ async function checkAccount(
       } catch (e) {
         if (e instanceof FacebookThrottled) throw e;
         res.error = e instanceof Error ? e.message : String(e);
+        res.token_expired = e instanceof FacebookTokenExpired;
         await pool.query(`update adset_rules set last_run_at = now(), last_error = $2 where id = $1`, [
           rule.id,
           res.error,
@@ -578,7 +623,7 @@ async function checkAccount(
     }
     return results;
   } catch (e) {
-    const r = await fail(e instanceof Error ? e.message : String(e));
+    const r = await fail(e instanceof Error ? e.message : String(e), e instanceof FacebookTokenExpired);
     if (e instanceof FacebookThrottled) throw e;
     return r;
   }
@@ -623,8 +668,13 @@ export async function runAdsetRules(
       }
     }
   }
+  const expired = await sendTokenAlerts(pool, results, opts);
   const alerts = await sendPendingAlerts(pool, opts);
-  return { ran, results, alerts };
+  return {
+    ran,
+    results,
+    alerts: { sent: alerts.sent + expired.sent, failed: alerts.failed + expired.failed },
+  };
 }
 
 /** "Check now" for one campaign's rule. null: a check of that account is already running. */
@@ -641,9 +691,18 @@ export async function runRuleNow(
     res = await runAccountRules(pool, r.integration_account_id, [r], opts);
   } catch (e) {
     if (e instanceof FacebookThrottled)
-      return { rule_id: r.id, campaign_id: r.campaign_id, adsets: 0, paused: 0, failed: 0, error: e.message };
+      return {
+        rule_id: r.id,
+        campaign_id: r.campaign_id,
+        adsets: 0,
+        paused: 0,
+        failed: 0,
+        error: e.message,
+        token_expired: false,
+      };
     throw e;
   }
+  await sendTokenAlerts(pool, res ?? [], opts);
   await sendPendingAlerts(pool, opts);
   return res?.[0] ?? null;
 }

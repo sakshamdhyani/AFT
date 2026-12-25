@@ -19,6 +19,7 @@ interface RulesSettings {
   base_currency: string;
   manual_rates: Record<string, number>;
   fetched_currencies: string[];
+  rates_api: { key_set: boolean; ok_at: string | null; error: string | null };
 }
 
 interface RateRow {
@@ -41,6 +42,7 @@ export function RulesSettingsPage() {
   const [interval, setIntervalMin] = useState('20');
   const [chatId, setChatId] = useState('');
   const [token, setToken] = useState('');
+  const [apiKey, setApiKey] = useState('');
   const [rates, setRates] = useState<RateRow[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function RulesSettingsPage() {
     setIntervalMin(String(q.data.interval_min));
     setChatId(q.data.telegram_chat_id);
     setToken('');
+    setApiKey('');
     setRates(toRows(q.data.manual_rates));
   }, [q.data]);
 
@@ -62,9 +65,10 @@ export function RulesSettingsPage() {
     interval !== String(d.interval_min) ||
     chatId !== d.telegram_chat_id ||
     token !== '' ||
+    apiKey !== '' ||
     rowsKey(rates) !== rowsKey(toRows(d.manual_rates));
 
-  const save = async (removeToken = false) => {
+  const save = async (removeToken = false, removeApiKey = false) => {
     setBusy('save');
     setErrors({});
     try {
@@ -75,13 +79,15 @@ export function RulesSettingsPage() {
           interval_min: Number(interval),
           telegram_chat_id: chatId.trim(),
           telegram_bot_token: removeToken ? null : token.trim(),
+          rates_api_key: removeApiKey ? null : apiKey.trim(),
           manual_rates: Object.fromEntries(
             rates.filter((r) => r.cur.trim()).map((r) => [r.cur.trim().toUpperCase(), Number(r.rate)]),
           ),
         },
       });
       qc.setQueryData(['settings', 'rules'], next);
-      toast.success(removeToken ? 'Bot token removed' : 'Settings saved');
+      if (apiKey.trim() && next.rates_api.error) toast.error(next.rates_api.error);
+      else toast.success(removeToken ? 'Bot token removed' : removeApiKey ? 'Key removed' : 'Settings saved');
     } catch (e) {
       setErrors(fieldErrors(e));
       toast.error(errorText(e));
@@ -141,14 +147,54 @@ export function RulesSettingsPage() {
         <h2 className="section-title">Ad account currencies</h2>
         <p className="muted small">
           CPL_LIMIT and COST_LIMIT are in AFT's base currency, <strong>{d.base_currency}</strong>. Spend from
-          ad accounts in other currencies (VND, INR…) is converted before it is compared. Daily ECB rates
-          cover{' '}
+          ad accounts in other currencies (VND, INR…) is converted before it is compared. Daily rates cover{' '}
           {d.fetched_currencies.length
-            ? d.fetched_currencies.join(', ')
+            ? d.fetched_currencies.length > 40
+              ? `${d.fetched_currencies.length} currencies${d.fetched_currencies.includes('VND') ? ', VND included' : ''}`
+              : d.fetched_currencies.join(', ')
             : 'nothing yet (the worker fetches them)'}
           . For any other currency, add its rate here; an ad account with no rate is not checked, and its rule
-          shows the error. These rates also convert payouts and imported costs.
+          shows the error. These rates also convert payouts and imported costs. A rate added here is used
+          instead of the daily one, so remove it when the daily rates cover that currency.
         </p>
+        <Field
+          label="exchangerate.host access key"
+          error={errors.rates_api_key}
+          hint={
+            <>
+              Gives daily rates for 170+ currencies, VND included. Get a free key at{' '}
+              <a href="https://exchangerate.host" target="_blank" rel="noreferrer">
+                exchangerate.host
+              </a>
+              ; AFT uses one request a day. Without a key, ECB rates are used.{' '}
+              {d.rates_api.key_set && 'A key is saved. Leave this empty to keep it.'}
+            </>
+          }
+        >
+          <Input
+            type="password"
+            autoComplete="off"
+            style={{ maxWidth: 420 }}
+            placeholder={d.rates_api.key_set ? '•••••••• (saved)' : ''}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+        </Field>
+        {d.rates_api.key_set && (
+          <p className="small">
+            {d.rates_api.ok_at ? `Last updated ${formatDateTime(d.rates_api.ok_at)}. ` : 'Not updated yet. '}
+            {d.rates_api.error && <span className="text-danger">{d.rates_api.error} </span>}
+            <Button
+              variant="ghost"
+              disabled={!!busy}
+              onClick={() => {
+                if (confirm('Remove the key? Daily rates come from the ECB again.')) void save(false, true);
+              }}
+            >
+              Remove key
+            </Button>
+          </p>
+        )}
         <table className="table compact small" style={{ maxWidth: 520 }}>
           <thead>
             <tr>

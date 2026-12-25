@@ -56,9 +56,10 @@ the other.
 | Spend 8.00, 4 leads (CPL 2.00) | Running: CPL under CPL_LIMIT |
 
 Ad accounts can use any currency (USD, INR, VND…). Spend is converted to AFT's base currency before
-it is compared, with the daily ECB rates. The ECB does not publish every currency (VND, for
-example), so add those under **Settings → Rules and alerts → Ad account currencies** as the value of
-one unit in the base currency. An ad account without a rate is not checked, and its rule shows the
+it is compared, with daily rates. Without a key these come from the ECB, which does not publish every
+currency (VND, for example). For 170+ currencies, add a free exchangerate.host access key under
+**Settings → Rules and alerts → Ad account currencies**; AFT uses one request a day. You can also add a
+rate there by hand, as the value of one unit in the base currency; it is used instead of the daily one. An ad account without a rate is not checked, and its rule shows the
 error. Alerts, the tab and the action log show spend in both currencies.
 
 An ad set belongs to the campaign when its ID was clicked in the last 30 days, or when its Facebook
@@ -74,4 +75,5 @@ switch for all rules, and the one Telegram bot that sends every alert: create it
 add it to your group or channel, and save its token and the chat ID. **Send test message** checks
 it. **Maintenance → Ad set rule actions** lists every pause, failed pause and resume, with the
 numbers the rule saw and whether the alert was sent. A failed pause is alerted once a day and
-retried on every check. When Facebook reports high API usage, AFT waits before the next check.
+retried on every check. When the account's Facebook token has expired, Telegram gets a message on every
+check until a new token is saved. When Facebook reports high API usage, AFT waits before the next check.
