@@ -16,6 +16,8 @@ export const envSchema = z.object({
   TLS_PROBE_ADDR: z.string().default('127.0.0.1:443'),
   ADMIN_PATH: z.string().startsWith('/').default('/admin'),
   DATA_DIR: z.string().default('./data'),
+  /** Folder with your own IP database files (bots/, geoip/); DATA_DIR/ip-files by default. */
+  IP_FILES_DIR: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   API_HOST: z.string().default('127.0.0.1'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -62,6 +64,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     if (missing.length) throw new Error(`Missing required production settings: ${missing.join(', ')}`);
   }
   return env;
+}
+
+/** Folder the user copies IP database files into. */
+export function resolveIpFilesDir(dataDir: string): string {
+  return env().IP_FILES_DIR ?? path.join(dataDir, 'ip-files');
 }
 
 let cached: Env | undefined;

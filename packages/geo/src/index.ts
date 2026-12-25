@@ -26,4 +26,5 @@ export { downloadGeoDb, installGeoFile, GeoInstallError, type InstallResult } fr
 export function ipVersion(ip: string): 0 | 4 | 6 {
   return isIP(ip) as 0 | 4 | 6;
 }
+export * from './folder.js';
 export { isSpamReferrer, SPAM_REFERRER_COUNT } from './spam-referrers.js';

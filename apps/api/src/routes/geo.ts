@@ -8,15 +8,19 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
+  appSecret,
   ConflictError,
   encryptionKey,
   encryptText,
+  env,
   ForbiddenError,
   NotFoundError,
+  resolveIpFilesDir,
   ValidationError,
 } from '@aft/config';
 import {
   DEFAULT_FIELD_SOURCES,
+  folderFile,
   GEO_DB_BY_CODE,
   GEO_DBS,
   GEO_FIELD_LABELS,
@@ -31,6 +35,7 @@ import { sectionPermission } from '@aft/shared';
 import type { AppDeps } from '../deps.js';
 import { audit } from '../audit.js';
 import { requireAdmin, requireAuth, requireUser } from '../auth/plugin.js';
+import { signSimulate } from './maintenance.js';
 import { idParam, okOut } from './schemas.js';
 
 /**
@@ -94,6 +99,7 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
           name: d.name,
           fields: d.fields,
           source: d.source,
+          folder_path: d.folderPath ? path.join(resolveIpFilesDir(deps.dataDir), d.folderPath) : null,
           needs_key: d.source === 'ip2location',
           recommended: !!d.recommended,
           paid: !!d.paid,
@@ -112,6 +118,7 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
           has_key: !!row?.has_key,
         };
       }),
+      ip_files_dir: resolveIpFilesDir(deps.dataDir),
       fields: GEO_FIELDS.map((f) => ({ key: f, label: GEO_FIELD_LABELS[f] })),
     };
   });
@@ -160,6 +167,8 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
     { preValidation: requireAdmin, schema: { tags, params: codeParam, response: { 200: okOut } } },
     async (req) => {
       const d = def(req.params.code);
+      if (d.source === 'folder')
+        throw new ValidationError('Copy the new file into the IP files folder; AFT picks it up by itself');
       if (d.source === 'upload') throw new ValidationError('Upload a file to install this database');
       const row = await deps.pool.query<{ has_key: boolean; status: string }>(
         'select license_key is not null as has_key, status from geo_dbs where code = $1',
@@ -179,6 +188,8 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
     { preValidation: requireAdmin, schema: { tags, params: codeParam } },
     async (req) => {
       const d = def(req.params.code);
+      if (d.source === 'folder')
+        throw new ValidationError('Copy this file into the IP files folder on the server instead');
       if (!req.isMultipart())
         throw new ValidationError('Send the file as multipart/form-data (field "file")');
       const file = await req.file({ limits: { fileSize: UPLOAD_LIMIT, files: 1 } });
@@ -218,6 +229,8 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
     { preValidation: requireAdmin, schema: { tags, params: codeParam, response: { 200: okOut } } },
     async (req) => {
       const d = def(req.params.code);
+      if (d.source === 'folder' && (await folderFile(resolveIpFilesDir(deps.dataDir), d)))
+        throw new ConflictError('Delete the file from the IP files folder first, or AFT installs it again');
       await deps.pool.query(
         `update geo_dbs set file_path = null, version = null, file_size = null, error = null, update_requested_at = null,
                 status = case when $2 and license_key is null then 'no_key' else 'not_installed' end
@@ -286,6 +299,57 @@ export const geoRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, { de
         result: g.lookup(ip),
         databases: g.lookupEach(ip).map((x) => ({ ...x, name: GEO_DB_BY_CODE.get(x.code)?.name ?? x.code })),
         errors: Object.fromEntries(g.errors),
+      };
+    },
+  );
+
+  // Test IP: what a click from this visitor would be saved with. The router answers, so it is the same
+  // code, files and bot settings as for real clicks. Nothing is stored; the IP stays out of the URL.
+  r.post(
+    '/geo-test',
+    {
+      preValidation: requireAdmin,
+      schema: {
+        tags,
+        body: z.object({
+          ip: z.string().trim().max(64),
+          user_agent: z.string().trim().max(1024).default(''),
+          referrer: z.string().trim().max(2048).default(''),
+          language: z.string().trim().max(200).default(''),
+        }),
+      },
+    },
+    async (req, reply) => {
+      if (!isIP(req.body.ip) || req.body.ip.includes('%'))
+        throw new ValidationError('Enter an IPv4 or IPv6 address', { ip: 'Invalid IP' });
+      const payload = JSON.stringify(req.body);
+      const cfg = env();
+      const res = await fetch(`http://${cfg.ROUTER_HOST}:${cfg.ROUTER_PORT}/_aft/test-visitor`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'text/plain',
+          'x-aft-signature': signSimulate(appSecret(deps.dataDir, cfg.APP_SECRET), payload),
+        },
+        body: payload,
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
+      if (!res) throw new ValidationError('The click router is not running; start it and try again');
+      if (!res.ok) throw new ValidationError(`The router answered ${res.status}`);
+      const out = (await res.json()) as {
+        ip: string;
+        details: Record<string, unknown> & { geoSources?: Record<string, string> | null };
+        databases: { code: string; answer: Record<string, unknown>; error?: string }[];
+      };
+      const name = (code: string) => {
+        const d = GEO_DB_BY_CODE.get(code);
+        return d?.folderPath?.split('/').at(-1) ?? d?.name ?? code;
+      };
+      void reply.header('cache-control', 'no-store');
+      return {
+        ip: out.ip,
+        details: out.details,
+        from: Object.fromEntries(Object.entries(out.details.geoSources ?? {}).map(([k, c]) => [k, name(c)])),
+        databases: out.databases.map((d) => ({ ...d, name: name(d.code) })),
       };
     },
   );

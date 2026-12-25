@@ -532,6 +532,7 @@ export async function runClick(
     params: rest,
     is_bot: enr.isBot,
     bot_reason: enr.botReason,
+    geo_sources: enr.geoSources ?? null,
     is_proxy: enr.isProxy,
     is_unique_campaign: false,
     is_unique_flow: false,

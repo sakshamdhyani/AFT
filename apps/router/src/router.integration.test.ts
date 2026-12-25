@@ -127,6 +127,29 @@ describe.skipIf(!url)('click router (integration)', () => {
     await pool?.end();
   });
 
+  it('keeps routing known campaigns while the database is down, even after a config change', async () => {
+    let down = false;
+    const flaky = {
+      query: (...a: Parameters<pg.Pool['query']>) =>
+        down
+          ? Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
+          : pool.query(...a),
+    } as unknown as pg.Pool;
+    const c = new RouterConfig(flaky);
+    await c.refresh();
+    expect((await c.campaignByAlias('main1'))?.name).toBe('Main');
+    await pool.query('update config_epoch set epoch = epoch + 1');
+    await c.refresh();
+    down = true;
+    expect((await c.campaignByAlias('main1'))?.name).toBe('Main');
+    await expect(c.campaignByAlias('idx1')).rejects.toThrow('ECONNREFUSED');
+    down = false;
+    await pool.query(`update campaigns set name = 'Main 2' where id = $1`, [ids.campaign]);
+    expect((await c.campaignByAlias('main1'))?.name).toBe('Main 2');
+    await pool.query(`update campaigns set name = 'Main' where id = $1`, [ids.campaign]);
+    await cfg.refresh();
+  });
+
   it('routes a click whose cookie has a malformed %-escape', async () => {
     const res = await click('/main1?fbclid=F1', { cookie: '_aftv=%E0%A4%A; other=1' });
     expect(res.statusCode).toBe(200);
@@ -306,7 +329,7 @@ describe.skipIf(!url)('click router (integration)', () => {
     await pool.query(`update domains set https_only = https_only where name = 'ready.example.com'`);
     await cfg.refresh();
     expect(cfg.epoch).toBeGreaterThan(before);
-    expect(cfg.geoSources).toMatchObject({ country: 'dbip_city_lite' });
+    expect(cfg.geoSources).toMatchObject({ country: 'main_geo' });
   });
 
   it('simulates clicks without recording anything (Phase 7.5)', async () => {

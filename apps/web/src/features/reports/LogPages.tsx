@@ -62,8 +62,14 @@ const CLICK_COLS: Col[] = [
   { key: 'os', label: 'OS', text: (r) => [r.os, r.os_version].filter(Boolean).join(' ') },
   { key: 'browser', label: 'Browser', text: (r) => [r.browser, r.browser_version].filter(Boolean).join(' ') },
   { key: 'language', label: 'Language' },
+  { key: 'geo_source', label: 'Location from' },
   { key: 'isp', label: 'ISP' },
+  { key: 'isp_source', label: 'ISP from' },
+  { key: 'asn', label: 'ASN', text: (r) => (r.asn ? `AS${String(r.asn)}` : '') },
+  { key: 'asn_source', label: 'ASN from' },
+  { key: 'is_proxy', label: 'VPN/proxy', text: (r) => yesNo(r.is_proxy) },
   { key: 'operator', label: 'Operator' },
+  { key: 'operator_source', label: 'Operator from' },
   { key: 'connection_type', label: 'Connection' },
   {
     key: 'referrer',
@@ -78,7 +84,11 @@ const CLICK_COLS: Col[] = [
   {
     key: 'is_bot',
     label: 'Is bot',
-    text: (r) => (r.is_bot ? `Yes${r.bot_reason ? ` (${String(r.bot_reason)})` : ''}` : 'No'),
+    text: (r) => {
+      if (!r.is_bot) return 'No';
+      const why = (r.bot_reason === 'ip_file' && r.bot_source) || r.bot_reason;
+      return why ? `Yes (${String(why)})` : 'Yes';
+    },
   },
   { key: 'is_unique_campaign', label: 'Unique', text: (r) => yesNo(r.is_unique_campaign) },
   { key: 'lp_clicked_at', label: 'LP click', text: (r) => formatDateTime(r.lp_clicked_at) },
@@ -97,7 +107,14 @@ const CLICK_DEFAULT = [
   'device_type',
   'os',
   'browser',
+  'geo_source',
   'isp',
+  'isp_source',
+  'asn',
+  'asn_source',
+  'operator',
+  'operator_source',
+  'is_proxy',
   'is_bot',
 ];
 

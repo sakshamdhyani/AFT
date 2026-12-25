@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Your own IP database files. Copy them into `ip-files` in the data folder (`/var/lib/aft/ip-files` on a
+  server) as `geoip/MainGeo/GEO-DB.dat`, `geoip/carriers.dat`, `geoip/SxGeoCity.dat`,
+  `geoip/GeoLiteCity.dat`, `geoip/IP2Location/lite/IP2LOCATION-LITE-DB3.BIN`, `bots/botsV2.dat` and
+  `bots/user_bot1.gdbc`. New files are checked and used without a restart. AFT keeps its own copy, so they
+  take twice their size on disk.
+- Clicks from IPs in the bot files are marked as bots (reason `ip_file`). Settings, Bot lists turns it off.
+
+- Clicks log: VPN/proxy and ASN columns, and the file or database each detail came from ("Location from",
+  "ISP from", "ASN from", "Operator from"). "Is bot" names the bot file that matched. Clicks from before
+  this version have no file names.
+
+- Settings, Geo DBs, Test IP shows everything a click from an IP would be saved with, the file each detail
+  came from, and what every installed file says. Nothing is saved.
+
+- Connection type is `cellular` when the IP belongs to a mobile operator, also without a database for it.
+- Device model: the exact iPhone or iPad code from the Facebook and Instagram apps, and the model of Android
+  phones on Chrome from a visitor's second request on. Chrome's placeholder `K` is no longer saved.
+
+### Changed
+
+- Country, region, city, ISP and mobile operator come from your files first. When a database does not know
+  an IP, the other installed ones are asked.
+
+### Fixed
+
+- Clicks and postbacks no longer go missing after a database outage. The worker set click files aside
+  as `.failed` after three tries, about 3 seconds, and never loaded them; now they wait until
+  PostgreSQL answers again. Files an earlier version set aside are loaded when the worker starts.
+- A PostgreSQL restart no longer crashes the router, api and worker, so clicks are still taken.
+- While PostgreSQL is down the router keeps using the last copy of each campaign it has loaded. Before, a
+  settings or exchange rate change just before the outage made every click fail until it ended.
+- Clicks a router wrote just before it crashed (`.part` files) are loaded after 30 seconds.
+- One value PostgreSQL cannot store (such as `%00` in a link) no longer holds back every click of the
+  same second: the value is cleaned, and an event that is still refused is set aside alone.
+- A postback loaded late no longer overwrites a newer one for the same conversion.
+
 ## 1.1.3 (2026-12-24)
 
 ### Fixed

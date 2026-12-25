@@ -38,6 +38,16 @@ export const DEVICE_TYPES = [
 
 const cache = new Lru<UaInfo>(50_000);
 
+/**
+ * Device model: Facebook and Instagram on iOS send Apple's exact code (iPhone15,2). Chrome on Android
+ * hides the model and sends the letter K instead, which is not a model.
+ */
+function modelOf(ua: string, parsed: string | undefined): string {
+  const apple = /(?:FBDV\/|\()((?:iPhone|iPad|iPod)\d+,\d+)/.exec(ua);
+  if (apple) return apple[1]!;
+  return parsed === 'K' ? '' : (parsed ?? '');
+}
+
 export interface ClientHints {
   platformVersion?: string;
   model?: string;
@@ -60,7 +70,7 @@ export function parseUa(ua: string, hints: ClientHints = {}): UaInfo {
     info = {
       deviceType,
       deviceBrand: r.device.vendor ?? '',
-      deviceModel: r.device.model ?? '',
+      deviceModel: modelOf(ua, r.device.model),
       os: r.os.name ?? '',
       osVersion: r.os.version ?? '',
       browser: r.browser.name ?? '',

@@ -1,4 +1,4 @@
-import { readFile, readdir, rename, unlink } from 'node:fs/promises';
+import { readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type pg from 'pg';
 import { subidTime, type ClickRecord } from '@aft/engine';
@@ -77,6 +77,7 @@ const CLICK_COLS = [
   'lp_viewed',
   'lp_clicked_at',
   'cost',
+  'geo_sources',
 ];
 
 /** Click fields that make up a rollup row. */
@@ -301,11 +302,19 @@ export interface IngestResult {
   postbacks?: number;
 }
 
-/** Postbacks run after the batch's clicks are committed, so a click and its postback can share a file. */
-export async function applyPostbacks(pool: pg.Pool, events: RouterEvent[]): Promise<number> {
+/**
+ * Postbacks run after the batch's clicks are committed, so a click and its postback can share a file.
+ * `onRefused` gets the postbacks PostgreSQL refuses (see isDataError); without it they throw.
+ */
+export async function applyPostbacks(
+  pool: pg.Pool,
+  events: RouterEvent[],
+  onRefused?: (e: RouterEvent) => void,
+): Promise<number> {
   const pbs = events.filter((e): e is Extract<RouterEvent, { t: 'pb' }> => e.t === 'pb');
   if (!pbs.length) return 0;
   const ctx = await loadConvContext(pool);
+  let applied = 0;
   for (const e of pbs) {
     const input: PostbackInput = {
       params: e.params,
@@ -316,13 +325,17 @@ export async function applyPostbacks(pool: pg.Pool, events: RouterEvent[]): Prom
       body: e.body,
       source: 'postback',
     };
-    if (e.badKey) {
-      await logPostback(pool, input, { result: 'error', message: 'Wrong postback key', s2s: 0 });
-      continue;
+    try {
+      if (e.badKey)
+        await logPostback(pool, input, { result: 'error', message: 'Wrong postback key', s2s: 0 });
+      else await handlePostback(pool, ctx, input);
+      applied++;
+    } catch (err) {
+      if (!onRefused || !isDataError(err)) throw err;
+      onRefused(e);
     }
-    await handlePostback(pool, ctx, input);
   }
-  return pbs.length;
+  return applied;
 }
 
 /**
@@ -396,13 +409,26 @@ export async function applyEvents(pool: pg.Pool, events: RouterEvent[]): Promise
   }
 }
 
+/**
+ * PostgreSQL text cannot hold NUL or half of a surrogate pair (`?x=%00`, or an emoji cut by a length
+ * limit); one such value would make it refuse the click, so they are taken out.
+ */
+function cleanText(v: unknown): unknown {
+  if (typeof v === 'string') return v.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\ufffd');
+  if (Array.isArray(v)) return v.map(cleanText);
+  if (v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [cleanText(k), cleanText(x)]));
+  return v;
+}
+
 export function parseLines(text: string): { events: RouterEvent[]; bad: number } {
   const events: RouterEvent[] = [];
   let bad = 0;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const ev = JSON.parse(line) as RouterEvent;
+      const raw: unknown = JSON.parse(line);
+      const ev = (/\\u(0000|d[89a-f])/i.test(line) ? cleanText(raw) : raw) as RouterEvent;
       if (ev && (ev.t === 'click' || ev.t === 'lp' || ev.t === 'tlog' || ev.t === 'pb')) events.push(ev);
       else bad++;
     } catch {
@@ -412,47 +438,118 @@ export function parseLines(text: string): { events: RouterEvent[]; bad: number }
   return { events, bad };
 }
 
-const failures = new Map<string, number>();
+/** A `.part` file untouched for this long was left by a router that died before sealing it. */
+const ORPHAN_MS = 30_000;
 
-/** Loads every sealed spill file, oldest first. Files that fail 3 times are set aside as `.failed`. */
-export async function ingestSpill(
-  pool: pg.Pool,
-  dir: string,
-  maxFiles = 200,
-): Promise<IngestResult & { files: number; bad: number }> {
-  const total = { clicks: 0, duplicates: 0, lpClicks: 0, logs: 0, postbacks: 0, files: 0, bad: 0 };
+/**
+ * True when PostgreSQL refused the data itself (SQLSTATE 22 data exception, 23 constraint, 54 limit)
+ * or the event is malformed. Anything else (connection lost, shutdown, disk full, lock timeout) says
+ * nothing about the event, so the file has to stay in the queue until it loads.
+ */
+export function isDataError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string') return /^(22|23|54)[0-9A-Z]{3}$/.test(code);
+  return err instanceof TypeError || err instanceof RangeError;
+}
+
+/** Puts files with set-aside events back in the queue; the worker calls it once when it starts. */
+export async function requeueFailedSpill(dir: string): Promise<number> {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  let n = 0;
+  for (const name of names) {
+    if (!name.endsWith('.ndjson.failed')) continue;
+    await rename(path.join(dir, name), path.join(dir, name.slice(0, -'.failed'.length)));
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Seals `.part` files a crashed router left behind. The new name differs from the one the router
+ * would use, so a router that was only paused cannot overwrite it.
+ */
+async function sealOrphans(dir: string, names: string[]): Promise<string[]> {
+  const sealed: string[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.part')) continue;
+    const file = path.join(dir, name);
+    try {
+      if (Date.now() - (await stat(file)).mtimeMs < ORPHAN_MS) continue;
+      const to = name.replace(/\.part$/, `-r${Date.now()}.ndjson`);
+      await rename(file, path.join(dir, to));
+      sealed.push(to);
+    } catch {
+      // the router sealed it meanwhile
+    }
+  }
+  return sealed;
+}
+
+export interface SpillResult extends IngestResult {
+  postbacks: number;
+  files: number;
+  bad: number;
+  /** Events PostgreSQL refused, kept in `<file>.failed`. */
+  setAside: number;
+}
+
+/**
+ * Loads every sealed spill file, oldest first. A file leaves the queue only when each of its events
+ * is stored or set aside: while the database is unreachable it simply waits. An event PostgreSQL
+ * refuses goes to `<file>.failed` alone and the rest of the file is loaded.
+ */
+export async function ingestSpill(pool: pg.Pool, dir: string, maxFiles = 200): Promise<SpillResult> {
+  const total: SpillResult = {
+    clicks: 0,
+    duplicates: 0,
+    lpClicks: 0,
+    logs: 0,
+    postbacks: 0,
+    files: 0,
+    bad: 0,
+    setAside: 0,
+  };
   let names: string[];
   try {
-    names = (await readdir(dir))
-      .filter((f) => f.endsWith('.ndjson'))
-      .sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]) || a.localeCompare(b));
+    names = await readdir(dir);
   } catch {
     return total;
   }
+  names = [...names.filter((f) => f.endsWith('.ndjson')), ...(await sealOrphans(dir, names))].sort(
+    (a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]) || a.localeCompare(b),
+  );
+  const count = (r: IngestResult) => {
+    total.clicks += r.clicks;
+    total.duplicates += r.duplicates;
+    total.lpClicks += r.lpClicks;
+    total.logs += r.logs;
+  };
   for (const name of names.slice(0, maxFiles)) {
     const file = path.join(dir, name);
+    const { events, bad } = parseLines(await readFile(file, 'utf8'));
+    const refused: RouterEvent[] = [];
     try {
-      const { events, bad } = parseLines(await readFile(file, 'utf8'));
-      const r = await applyEvents(pool, events);
-      r.postbacks = await applyPostbacks(pool, events);
-      await unlink(file);
-      failures.delete(name);
-      total.clicks += r.clicks;
-      total.duplicates += r.duplicates;
-      total.lpClicks += r.lpClicks;
-      total.logs += r.logs;
-      total.postbacks += r.postbacks ?? 0;
-      total.bad += bad;
-      total.files++;
+      count(await applyEvents(pool, events));
     } catch (err) {
-      const n = (failures.get(name) ?? 0) + 1;
-      failures.set(name, n);
-      if (n >= 3) {
-        await rename(file, `${file}.failed`).catch(() => undefined);
-        failures.delete(name);
+      if (!isDataError(err)) throw err;
+      // The batch rolled back: load its events one by one to find the ones that are refused.
+      for (const e of events) {
+        if (e.t === 'pb') continue;
+        try {
+          count(await applyEvents(pool, [e]));
+        } catch (err1) {
+          if (!isDataError(err1)) throw err1;
+          refused.push(e);
+        }
       }
-      throw err;
     }
+    total.postbacks += await applyPostbacks(pool, events, (e) => refused.push(e));
+    if (refused.length)
+      await writeFile(`${file}.failed`, refused.map((e) => `${JSON.stringify(e)}\n`).join(''));
+    await unlink(file);
+    total.setAside += refused.length;
+    total.bad += bad;
+    total.files++;
   }
   return total;
 }

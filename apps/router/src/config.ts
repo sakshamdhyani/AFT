@@ -25,6 +25,8 @@ export interface RouterSettings {
   landerPath: string;
   botUaList: boolean;
   botIpList: boolean;
+  /** Bot files from the IP files folder. */
+  botIpFiles: boolean;
   emptyUaIsBot: boolean;
   spamReferrers: boolean;
   statsEnabled: boolean;
@@ -41,6 +43,8 @@ export class RouterConfig {
   epoch = -1;
   private byAlias = new Map<string, Promise<CompiledCampaign | null>>();
   private byId = new Map<string, Promise<CompiledCampaign | null>>();
+  /** Last good copy of each campaign; unlike the caches above it survives config changes. */
+  private lastGood = new Map<string, CompiledCampaign>();
   domains = new Map<string, DomainCfg>();
   settings!: RouterSettings;
   botSignatures: string[] = [];
@@ -139,6 +143,7 @@ export class RouterConfig {
       landerPath: String(s['main.lander_path'] ?? '/lander'),
       botUaList: s['bots.extra_ua_list'] !== false,
       botIpList: s['bots.ip_list'] !== false,
+      botIpFiles: s['bots.ip_files'] !== false,
       emptyUaIsBot: s['bots.empty_ua_is_bot'] === true,
       spamReferrers: s['bots.spam_referrers'] === true,
       statsEnabled: s['system.stats_enabled'] !== false,
@@ -154,35 +159,46 @@ export class RouterConfig {
 
   campaignByAlias(alias: string): Promise<CompiledCampaign | null> {
     const key = alias.toLowerCase();
-    let p = this.byAlias.get(key);
-    if (!p) {
-      p = this.load('lower(c.alias) = $1', key);
-      this.byAlias.set(key, p);
-      p.catch(() => this.byAlias.delete(key));
-    }
-    return p;
+    return this.lookup(this.byAlias, key, 'lower(c.alias) = $1', key);
   }
 
   /** Click API v3: the campaign whose API token this is (cached like aliases). */
   campaignByToken(token: string): Promise<CompiledCampaign | null> {
     if (!/^[0-9a-f]{16,64}$/i.test(token)) return Promise.resolve(null);
-    const key = `token:${token}`;
-    let p = this.byAlias.get(key);
-    if (!p) {
-      p = this.load('c.api_token = $1', token);
-      this.byAlias.set(key, p);
-      p.catch(() => this.byAlias.delete(key));
-    }
-    return p;
+    return this.lookup(this.byAlias, `token:${token}`, 'c.api_token = $1', token);
   }
 
   campaignById(id: string): Promise<CompiledCampaign | null> {
-    let p = this.byId.get(id);
-    if (!p) {
-      p = this.load('c.id = $1::bigint', id);
-      this.byId.set(id, p);
-      p.catch(() => this.byId.delete(id));
-    }
+    return this.lookup(this.byId, id, 'c.id = $1::bigint', id);
+  }
+
+  /**
+   * Cached load. When the database cannot answer, the last good copy is used so that clicks keep
+   * being routed; it is not cached, so the next click asks the database again.
+   */
+  private lookup(
+    cache: Map<string, Promise<CompiledCampaign | null>>,
+    key: string,
+    where: string,
+    value: string,
+  ): Promise<CompiledCampaign | null> {
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const goodKey = `${where}|${value}`;
+    const p: Promise<CompiledCampaign | null> = this.load(where, value).then(
+      (c) => {
+        if (c) this.lastGood.set(goodKey, c);
+        else this.lastGood.delete(goodKey);
+        return c;
+      },
+      (err: unknown) => {
+        if (cache.get(key) === p) cache.delete(key);
+        const old = this.lastGood.get(goodKey);
+        if (old) return old;
+        throw err;
+      },
+    );
+    cache.set(key, p);
     return p;
   }
 

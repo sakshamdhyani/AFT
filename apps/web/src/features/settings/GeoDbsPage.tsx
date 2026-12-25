@@ -7,13 +7,15 @@ import { Tabs } from '../../components/controls';
 import { Modal } from '../../components/Modal';
 import { Button, Field, Input, PageHeader, Select, Spinner } from '../../components/ui';
 import { formatDateTime } from '../../grid/format';
+import { countryName } from '../../lib/countries';
 import { toast } from '../../lib/toast';
 
 interface GeoDbItem {
   code: string;
   name: string;
   fields: string[];
-  source: 'dbip' | 'ip2location' | 'upload';
+  source: 'dbip' | 'ip2location' | 'upload' | 'folder';
+  folder_path: string | null;
   needs_key: boolean;
   recommended: boolean;
   paid: boolean;
@@ -32,6 +34,7 @@ interface GeoDbItem {
 }
 interface GeoDbsResponse {
   items: GeoDbItem[];
+  ip_files_dir: string;
   fields: { key: string; label: string }[];
 }
 
@@ -52,6 +55,7 @@ const FIELD_LABEL: Record<string, string> = {
   proxy: 'Proxy',
   operator: 'Mobile operators',
   connection_type: 'Connection types',
+  bot: 'Bots',
 };
 
 const mb = (n: number | null) => (n ? `${(n / 1024 / 1024).toFixed(n > 10 * 1024 * 1024 ? 0 : 1)} MB` : '');
@@ -138,9 +142,13 @@ function DatabasesTab() {
   return (
     <>
       <p className="muted">
-        AFT reads country, region, city, ISP and proxy data from these files. Free DB-IP Lite databases
-        download on their own; IP2Location ones need the download token from your ip2location.com account.
-        Updates run monthly (ISP and ASN twice a month).
+        To use your own files, copy them into <code>{dbs.data?.ip_files_dir}</code> on the server, with the
+        same folders and names each time. AFT checks a new file and switches to it within about a minute.
+      </p>
+      <p className="muted">
+        Your files answer first; the others fill in what they do not know. Free DB-IP Lite databases download
+        on their own; IP2Location ones need the download token from your ip2location.com account. Updates run
+        monthly (ISP and ASN twice a month).
       </p>
       <table className="table grid">
         <thead>
@@ -160,6 +168,7 @@ function DatabasesTab() {
                 {d.recommended && <span className="badge badge-ok">Recommended</span>}
                 {d.paid && <span className="badge">Commercial</span>}
                 <div className="muted small">{d.note}</div>
+                {d.folder_path && !d.file_path && <span className="geo-file">{d.folder_path}</span>}
                 {d.file_path && (
                   <span className="geo-file">
                     {d.file_path} {mb(d.file_size)}
@@ -199,7 +208,7 @@ function DatabasesTab() {
                     <KeyRound size={14} />
                   </button>
                 )}
-                {d.source !== 'upload' && (
+                {d.source !== 'upload' && d.source !== 'folder' && (
                   <button
                     className="icon-btn tiny"
                     title="Update now"
@@ -212,18 +221,20 @@ function DatabasesTab() {
                     <Download size={14} />
                   </button>
                 )}
-                <button
-                  className="icon-btn tiny"
-                  title="Upload a file (.mmdb, .bin, .zip or .gz)"
-                  aria-label={`Upload a file for ${d.name}`}
-                  disabled={uploading !== null}
-                  onClick={() => {
-                    uploadTarget.current = d.code;
-                    fileInput.current?.click();
-                  }}
-                >
-                  {uploading === d.code ? <RefreshCw size={14} className="spin" /> : <Upload size={14} />}
-                </button>
+                {d.source !== 'folder' && (
+                  <button
+                    className="icon-btn tiny"
+                    title="Upload a file (.mmdb, .bin, .zip or .gz)"
+                    aria-label={`Upload a file for ${d.name}`}
+                    disabled={uploading !== null}
+                    onClick={() => {
+                      uploadTarget.current = d.code;
+                      fileInput.current?.click();
+                    }}
+                  >
+                    {uploading === d.code ? <RefreshCw size={14} className="spin" /> : <Upload size={14} />}
+                  </button>
+                )}
                 {d.file_path && (
                   <button
                     className="icon-btn tiny danger"
@@ -365,8 +376,8 @@ function SettingsTab() {
   return (
     <div style={{ maxWidth: 640 }}>
       <p className="muted">
-        Choose which database answers each field. When the chosen one is not installed, the first installed
-        database that has the field answers instead.
+        Choose which database answers each field. When it is not installed or does not know an IP, the other
+        installed databases are asked, in the order of the Databases tab.
       </p>
       {dbs.data.fields.map((f) => {
         const options = dbs.data.items.filter((d) => d.fields.includes(f.key));
@@ -395,90 +406,210 @@ function SettingsTab() {
   );
 }
 
-interface LookupResponse {
+interface TestResponse {
   ip: string;
-  result: Record<string, unknown>;
+  details: Record<string, unknown>;
+  /** File or database that gave each detail. */
+  from: Record<string, string>;
   databases: { code: string; name: string; answer: Record<string, unknown>; error?: string }[];
 }
 
+const BOT_REASON: Record<string, string> = {
+  ip_file: 'IP is in your bot file',
+  ip_list: 'IP is in the list in Settings → Bot lists',
+  ua_list: 'Browser name (user agent) of a bot',
+  empty_ua: 'No user agent',
+  spam_referrer: 'Spam referrer',
+};
+
+const show = (v: unknown) =>
+  v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+
+/** Shows what a click from this visitor would be saved with. Kept in this component only: nothing is stored. */
 function TestIpTab() {
-  const [ip, setIp] = useState('8.8.8.8');
-  const [res, setRes] = useState<LookupResponse | null>(null);
+  const [ip, setIp] = useState('');
+  const [ua, setUa] = useState(() => navigator.userAgent);
+  const [referrer, setReferrer] = useState('');
+  const [language, setLanguage] = useState(() => navigator.language);
+  const [res, setRes] = useState<TestResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      setRes(await api<LookupResponse>(`/geo-lookup?ip=${encodeURIComponent(ip.trim())}`));
+      setRes(
+        await api<TestResponse>('/geo-test', {
+          method: 'POST',
+          body: { ip: ip.trim(), user_agent: ua, referrer, language },
+        }),
+      );
     } catch (e) {
+      setRes(null);
       toast.error(errorText(e));
     } finally {
       setBusy(false);
     }
   };
-  const fields: [string, string][] = [
-    ['country', 'Country'],
-    ['region', 'Region'],
-    ['city', 'City'],
-    ['isp', 'ISP'],
-    ['asn', 'ASN'],
-    ['proxy', 'Proxy'],
-    ['operator', 'Mobile operator'],
-    ['connectionType', 'Connection type'],
+
+  const d = res?.details ?? {};
+  const from = res?.from ?? {};
+  const both = (a: unknown, b: unknown) => [a, b].filter(Boolean).join(' ');
+  const country = String(d.country ?? '');
+  const sections: { title: string; rows: [label: string, value: unknown, from?: string][] }[] = [
+    {
+      title: 'Location and internet',
+      rows: [
+        ['IP', res?.ip],
+        ['IP version', d.isIpv6 ? 'IPv6' : 'IPv4'],
+        ['Country', country && `${country} · ${countryName(country)}`, from.country],
+        ['State/region', d.region, d.region ? from.country : ''],
+        ['City', d.city, d.city ? from.country : ''],
+        ['ISP', d.isp, from.isp],
+        ['ASN', d.asn ? `AS${String(d.asn)}` : '', from.asn],
+        ['Mobile operator', d.operator, from.operator],
+        ['Connection type', d.connectionType],
+        ['VPN/proxy', d.isProxy],
+      ],
+    },
+    {
+      title: 'Bot check',
+      rows: [
+        ['Is bot', d.isBot, from.bot],
+        ['Reason', BOT_REASON[String(d.botReason)] ?? d.botReason],
+      ],
+    },
+    {
+      title: 'Device and browser (from the user agent)',
+      rows: [
+        ['Device', d.deviceType],
+        ['Brand', d.deviceBrand],
+        ['Model', d.deviceModel],
+        ['OS', both(d.os, d.osVersion)],
+        ['Browser', both(d.browser, d.browserVersion)],
+        ['Language', d.language],
+      ],
+    },
+    {
+      title: 'Referrer',
+      rows: [
+        ['Site', d.site],
+        ['Search engine', d.searchEngine],
+        ['Keyword', d.seKeyword],
+        ['Empty referrer', d.isEmptyReferrer],
+      ],
+    },
   ];
-  const show = (v: unknown) =>
-    v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+  const fields = ['country', 'region', 'city', 'isp', 'asn', 'operator', 'connection_type', 'proxy', 'bot'];
+
   return (
     <>
+      <p className="muted">
+        Paste an IP to see what AFT would find for a click from it. This is only a test: nothing is saved, and
+        the result is gone when you refresh the page.
+      </p>
       <form
-        className="inline-form"
-        style={{ maxWidth: 420 }}
+        style={{ maxWidth: 640 }}
+        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault();
           void run();
         }}
       >
-        <Input
-          aria-label="IP address"
-          value={ip}
-          onChange={(e) => setIp(e.target.value)}
-          placeholder="IPv4 or IPv6"
-        />
-        <Button variant="primary" type="submit" disabled={busy || !ip.trim()}>
-          Look up
-        </Button>
+        <div className="inline-form" style={{ marginBottom: 14 }}>
+          <Input
+            autoFocus
+            aria-label="IP address"
+            value={ip}
+            onChange={(e) => setIp(e.target.value)}
+            placeholder="IPv4 or IPv6, for example 49.36.0.1"
+          />
+          <Button variant="primary" type="submit" disabled={busy || !ip.trim()}>
+            {busy ? 'Testing…' : 'Test'}
+          </Button>
+          {res && (
+            <Button type="button" onClick={() => setRes(null)}>
+              Clear
+            </Button>
+          )}
+        </div>
+        <details>
+          <summary>Browser, referrer and language (optional)</summary>
+          <Field
+            label="User agent"
+            hint="An IP does not tell the device. This is your own browser; paste another to test it."
+          >
+            <Input value={ua} onChange={(e) => setUa(e.target.value)} />
+          </Field>
+          <Field label="Referrer">
+            <Input
+              value={referrer}
+              onChange={(e) => setReferrer(e.target.value)}
+              placeholder="https://www.google.com/"
+            />
+          </Field>
+          <Field label="Language">
+            <Input value={language} onChange={(e) => setLanguage(e.target.value)} />
+          </Field>
+        </details>
       </form>
       {res && (
-        <table className="table grid" style={{ marginTop: 14 }}>
-          <thead>
-            <tr>
-              <th>Field</th>
-              <th>AFT uses</th>
-              {res.databases.map((d) => (
-                <th key={d.code}>{d.name}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {fields.map(([k, label]) => {
-              const dbKey = k === 'connectionType' ? 'connection_type' : k;
-              return (
-                <tr key={k}>
-                  <td className="muted">{label}</td>
-                  <td>
-                    <strong>{show(res.result[k])}</strong>
-                  </td>
-                  {res.databases.map((d) => (
-                    <td key={d.code}>
-                      {d.error ? <span className="text-danger">{d.error}</span> : show(d.answer[dbKey])}
-                    </td>
-                  ))}
+        <>
+          <table className="table grid" style={{ marginTop: 14, maxWidth: 820 }}>
+            <thead>
+              <tr>
+                <th style={{ width: 200 }}>Detail</th>
+                <th>Found</th>
+                <th>From</th>
+              </tr>
+            </thead>
+            {sections.map((s) => (
+              <tbody key={s.title}>
+                <tr>
+                  <th colSpan={3}>{s.title}</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                {s.rows.map(([label, value, source]) => (
+                  <tr key={label}>
+                    <td className="muted">{label}</td>
+                    <td>
+                      <strong>{show(value)}</strong>
+                    </td>
+                    <td className="muted small">{source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+          <h3 style={{ marginTop: 20 }}>What each file says</h3>
+          {res.databases.length ? (
+            <div className="grid-wrap" tabIndex={0} role="region" aria-label="Answers by file">
+              <table className="table grid">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    {fields.map((f) => (
+                      <th key={f}>{FIELD_LABEL[f]}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {res.databases.map((db) => (
+                    <tr key={db.code}>
+                      <td>
+                        {db.name}
+                        {db.error && <div className="small text-danger">{db.error}</div>}
+                      </td>
+                      {fields.map((f) => (
+                        <td key={f}>{show(db.answer[f])}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted">No geo database is installed yet.</p>
+          )}
+        </>
       )}
-      {res && !res.databases.length && <p className="muted">No geo database is installed yet.</p>}
     </>
   );
 }

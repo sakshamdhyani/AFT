@@ -249,6 +249,7 @@ export function MainSettingsPage() {
 const BOT_KEYS = [
   'bots.extra_ua_list',
   'bots.ip_list',
+  'bots.ip_files',
   'bots.empty_ua_is_bot',
   'bots.spam_referrers',
   'bots.skip_cost',
@@ -368,6 +369,13 @@ export function BotListsPage() {
         </Check>
         <Check d={d} k="bots.ip_list" hint="The IPs and ranges below.">
           Enable Bot IP list
+        </Check>
+        <Check
+          d={d}
+          k="bots.ip_files"
+          hint="botsV2.dat and user_bot1.gdbc from the IP files folder (Settings → Geo DBs)."
+        >
+          Enable bot IP files
         </Check>
         <Check d={d} k="bots.empty_ua_is_bot">
           Consider empty user-agent as a bot

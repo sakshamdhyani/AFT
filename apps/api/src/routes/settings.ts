@@ -51,6 +51,7 @@ export const SETTING_SCHEMAS = {
   ),
   'bots.extra_ua_list': bool,
   'bots.ip_list': bool,
+  'bots.ip_files': bool,
   'bots.empty_ua_is_bot': bool,
   'bots.spam_referrers': bool,
   'bots.skip_cost': bool,

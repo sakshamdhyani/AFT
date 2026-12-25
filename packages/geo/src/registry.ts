@@ -16,6 +16,9 @@ export const GEO_FIELDS = [
 ] as const;
 export type GeoField = (typeof GEO_FIELDS)[number];
 
+/** What a database can hold. `bot` is not chosen per field: every file that has it is asked. */
+export type GeoDbField = GeoField | 'bot';
+
 export const GEO_FIELD_LABELS: Record<GeoField, string> = {
   country: 'Country',
   region: 'Region',
@@ -27,17 +30,33 @@ export const GEO_FIELD_LABELS: Record<GeoField, string> = {
   connection_type: 'Connection type',
 };
 
-export type GeoReaderKind = 'mmdb' | 'ip2location' | 'ip2proxy';
+export type GeoReaderKind =
+  | 'mmdb'
+  | 'ip2location'
+  | 'ip2proxy'
+  // ip-files.ts
+  | 'gdbc'
+  | 'gdbc_bots'
+  | 'dbca_carriers'
+  | 'dbca_bots'
+  | 'ip2location_db3'
+  | 'sypex'
+  | 'geolite_city';
 
 export interface GeoDbDef {
   code: string;
   name: string;
-  fields: GeoField[];
+  fields: GeoDbField[];
   reader: GeoReaderKind;
   /** File extension on disk. */
-  ext: 'mmdb' | 'bin';
-  /** Where updates come from: a public URL, an IP2Location account (token) or uploads only. */
-  source: 'dbip' | 'ip2location' | 'upload';
+  ext: 'mmdb' | 'bin' | 'dat' | 'gdbc';
+  /**
+   * Where updates come from: a public URL, an IP2Location account (token), uploads only, or the
+   * IP files folder on the server (see folder.ts).
+   */
+  source: 'dbip' | 'ip2location' | 'upload' | 'folder';
+  /** source 'folder': the file's place inside the IP files folder. */
+  folderPath?: string;
   /** IP2Location package code for the download API. */
   ip2lPackage?: string;
   /** DB-IP file stem: dbip-city-lite → dbip-city-lite-YYYY-MM.mmdb.gz */
@@ -57,7 +76,87 @@ const IP2L_ATTR = {
   url: 'https://lite.ip2location.com',
 };
 
+/** Order matters: when a database has no answer for an IP, the next installed one is asked. */
 export const GEO_DBS: GeoDbDef[] = [
+  {
+    code: 'main_geo',
+    name: 'Main geo (GEO-DB)',
+    fields: ['country', 'region', 'city', 'isp'],
+    reader: 'gdbc',
+    ext: 'dat',
+    source: 'folder',
+    folderPath: 'geoip/MainGeo/GEO-DB.dat',
+    updateDays: 0,
+    note: 'Your main file. IPv4 and IPv6.',
+  },
+  {
+    code: 'ip2l_lite_db3',
+    name: 'IP2Location LITE DB3 (your file)',
+    fields: ['country', 'region', 'city'],
+    reader: 'ip2location_db3',
+    ext: 'bin',
+    source: 'folder',
+    folderPath: 'geoip/IP2Location/lite/IP2LOCATION-LITE-DB3.BIN',
+    updateDays: 0,
+    note: 'Asked when the main file does not know an IP. IPv4 and IPv6.',
+    attribution: IP2L_ATTR,
+  },
+  {
+    code: 'sypex_city',
+    name: 'Sypex Geo City',
+    fields: ['country', 'region', 'city'],
+    reader: 'sypex',
+    ext: 'dat',
+    source: 'folder',
+    folderPath: 'geoip/SxGeoCity.dat',
+    updateDays: 0,
+    note: 'Asked after IP2Location. IPv4 only.',
+  },
+  {
+    code: 'geolite_city',
+    name: 'GeoLite City (old .dat format)',
+    // It has region codes only, which would not match the region names of the other files.
+    fields: ['country', 'city'],
+    reader: 'geolite_city',
+    ext: 'dat',
+    source: 'folder',
+    folderPath: 'geoip/GeoLiteCity.dat',
+    updateDays: 0,
+    note: 'Asked last of your files. IPv4 only.',
+  },
+  {
+    code: 'carriers',
+    name: 'Mobile carriers',
+    fields: ['operator'],
+    reader: 'dbca_carriers',
+    ext: 'dat',
+    source: 'folder',
+    folderPath: 'geoip/carriers.dat',
+    updateDays: 0,
+    note: 'Mobile operator of an IP. IPv4 only.',
+  },
+  {
+    code: 'bots_v2',
+    name: 'Bot IPs (botsV2)',
+    fields: ['bot'],
+    reader: 'dbca_bots',
+    ext: 'dat',
+    source: 'folder',
+    folderPath: 'bots/botsV2.dat',
+    updateDays: 0,
+    note: 'Clicks from these IPs are marked as bots (Settings → Bot lists turns this off). IPv4 only.',
+  },
+  {
+    code: 'bots_user',
+    name: 'Bot IPs (user_bot1)',
+    fields: ['bot'],
+    reader: 'gdbc_bots',
+    ext: 'gdbc',
+    source: 'folder',
+    folderPath: 'bots/user_bot1.gdbc',
+    updateDays: 0,
+    note: 'Your own bot ranges, used together with botsV2.',
+  },
   {
     code: 'dbip_city_lite',
     name: 'DB-IP IP to City Lite',
@@ -165,13 +264,13 @@ export const GEO_DB_BY_CODE = new Map(GEO_DBS.map((d) => [d.code, d]));
 export type FieldSources = Partial<Record<GeoField, string | null>>;
 
 export const DEFAULT_FIELD_SOURCES: FieldSources = {
-  country: 'dbip_city_lite',
-  region: 'dbip_city_lite',
-  city: 'dbip_city_lite',
-  isp: 'dbip_asn_lite',
+  country: 'main_geo',
+  region: 'main_geo',
+  city: 'main_geo',
+  isp: 'main_geo',
   asn: 'dbip_asn_lite',
   proxy: 'ip2proxy_lite_px2',
-  operator: null,
+  operator: 'carriers',
   connection_type: null,
 };
 

@@ -77,7 +77,9 @@ export function enrich(
     model: header(headers, 'sec-ch-ua-model'),
   });
   const ref = parseReferrer(input.referrer);
-  let botReason = checker.c.check(input.userAgent);
+  // The user's own bot files are asked first, then the built-in checks.
+  let botReason: Enrichment['botReason'] = cfg.settings.botIpFiles && g?.bot ? 'ip_file' : null;
+  if (!botReason) botReason = checker.c.check(input.userAgent);
   if (!botReason && cfg.settings.botIpList && cfg.botRanges.size && cfg.botRanges.has(ipToBigInt(input.ip)))
     botReason = 'ip_list';
   if (!botReason && cfg.settings.spamReferrers && ref.host && isSpamReferrer(ref.host))
@@ -106,5 +108,6 @@ export function enrich(
     isIpv6: input.ip.includes(':'),
     isBot: !!botReason,
     botReason,
+    geoSources: g?.from ?? null,
   };
 }

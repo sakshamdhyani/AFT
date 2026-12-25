@@ -257,6 +257,26 @@ async function run(pool: pg.Pool, ctx: ConvContext, input: PostbackInput): Promi
       ).rows[0];
     }
 
+    // A postback loaded late (after an outage or a retry) must not undo a newer one, for example
+    // turn an approved sale back into a lead.
+    if (prev && input.source === 'postback') {
+      const newer = await client.query(
+        `select 1 from postback_log where subid = $1 and conversion_id = $2 and received_at > $3
+           and source = 'postback' and result in ('created', 'updated') limit 1`,
+        [subid, prev.id, input.receivedAt],
+      );
+      if (newer.rowCount) {
+        await client.query('rollback');
+        return {
+          result: 'duplicate',
+          message: 'A newer postback for this conversion was already applied',
+          subid,
+          conversionId: prev.id,
+          s2s: 0,
+        };
+      }
+    }
+
     // Revenue (05 §4 step 3).
     const offer = click.offer_id
       ? (

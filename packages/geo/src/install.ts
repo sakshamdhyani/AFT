@@ -4,7 +4,7 @@ import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createGunzip } from 'node:zlib';
+import { crc32, createGunzip } from 'node:zlib';
 import yauzl from 'yauzl';
 import { openReader, verifyReader } from './geodb.js';
 import { dbipUrl, ip2lUrl, type GeoDbDef } from './registry.js';
@@ -85,7 +85,13 @@ function unzipOne(zip: string, exts: string[], out: string): Promise<void> {
 export async function installGeoFile(
   def: GeoDbDef,
   src: string,
-  opts: { dataDir: string; version: string; keepSource?: boolean },
+  opts: {
+    dataDir: string;
+    version: string;
+    keepSource?: boolean;
+    /** Expected CRC-32 of the file. */
+    crc?: number | null;
+  },
 ): Promise<InstallResult> {
   const dir = path.join(opts.dataDir, 'geo', def.code);
   await mkdir(dir, { recursive: true });
@@ -106,6 +112,13 @@ export async function installGeoFile(
       }
       await pipeline(createReadStream(src), limit(MAX_BYTES), createWriteStream(work));
     }
+    if (opts.crc != null) {
+      let sum = 0;
+      for await (const chunk of createReadStream(work, { highWaterMark: 1 << 20 }))
+        sum = crc32(chunk as Buffer, sum);
+      if (sum !== opts.crc)
+        throw new GeoInstallError('The file does not match its .crc file: copy both again');
+    }
     let problem: string | null;
     try {
       const reader = openReader(def.reader, work);
@@ -115,7 +128,7 @@ export async function installGeoFile(
         reader.close();
       }
     } catch (err) {
-      problem = `The file is not a valid ${def.ext === 'mmdb' ? 'MMDB' : 'IP2Location BIN'} database (${err instanceof Error ? err.message : err})`;
+      problem = `The file is not a valid ${def.source === 'folder' ? def.name : def.ext === 'mmdb' ? 'MMDB' : 'IP2Location BIN'} database (${err instanceof Error ? err.message : err})`;
     }
     if (problem) throw new GeoInstallError(problem);
     const safeVersion = opts.version.replace(/[^\w.-]/g, '_').slice(0, 40);
@@ -131,7 +144,7 @@ export async function installGeoFile(
 }
 
 /** Keeps the newest `keep` files (the previous one may still be open in a router process). */
-async function prune(dir: string, ext: string, keep: number): Promise<void> {
+export async function prune(dir: string, ext: string, keep: number): Promise<void> {
   const files = (await readdir(dir)).filter((f) => f.endsWith(`.${ext}`) && !f.startsWith('.'));
   const withTime = await Promise.all(
     files.map(async (f) => ({ f, t: (await stat(path.join(dir, f))).mtimeMs })),

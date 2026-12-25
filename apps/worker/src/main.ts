@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { appSecret, createLogger, encryptionKey, env, resolveDataDir } from '@aft/config';
+import { appSecret, createLogger, encryptionKey, env, resolveDataDir, resolveIpFilesDir } from '@aft/config';
 import {
   checkDueDomains,
   cleanupExports,
@@ -12,6 +12,7 @@ import {
   retryPostbacks,
   sendDueS2s,
   ingestSpill,
+  requeueFailedSpill,
   JobTracker,
   pingDb,
   pingRedis,
@@ -20,11 +21,13 @@ import {
   retention,
   purgeArchive,
   runGeoUpdates,
+  syncIpFiles,
   checkLatestRelease,
   runDueCostSyncs,
   runAdsetRules,
   sendDueIntegrations,
 } from '@aft/db';
+import { createFolders } from '@aft/geo';
 
 /**
  * Background worker (docs/build/09-installer-deployment-ops.md §8): loads the router's click
@@ -59,6 +62,11 @@ async function ingestTick() {
   try {
     const r = await jobs.track('ingest', () => ingestSpill(pool, spillDir));
     if (r.files) logger.info(r, 'clicks ingested');
+    if (r.setAside)
+      logger.warn(
+        { events: r.setAside, dir: spillDir },
+        'events refused by PostgreSQL, kept in .failed files',
+      );
   } catch (err) {
     logger.error({ err }, 'ingest failed');
   } finally {
@@ -164,6 +172,22 @@ async function geoTick(requestedOnly: boolean) {
   }
 }
 
+const ipFilesDir = resolveIpFilesDir(dataDir);
+let ipFilesBusy = false;
+async function ipFilesTick() {
+  if (ipFilesBusy) return;
+  ipFilesBusy = true;
+  try {
+    const r = await jobs.track('ip_files', () => syncIpFiles(pool, { dataDir, filesDir: ipFilesDir }));
+    if (r.updated.length) logger.info({ updated: r.updated }, 'IP files installed');
+    for (const f of r.failed) logger.warn(f, 'IP file not used');
+  } catch (err) {
+    logger.error({ err }, 'IP files check failed');
+  } finally {
+    ipFilesBusy = false;
+  }
+}
+
 async function rates() {
   try {
     const n = await jobs.track('rates', () => refreshRates(pool));
@@ -212,6 +236,11 @@ async function heartbeat() {
 
 if (!publicIps.length)
   logger.warn('PUBLIC_IP is not set: domains are checked by asking the router through the domain instead');
+// Events set aside earlier get another try: older versions also set aside good files during an outage.
+await requeueFailedSpill(spillDir)
+  .then((files) => files && logger.info({ files }, 'set-aside click files queued again'))
+  .catch((err) => logger.error({ err }, 'set-aside click files not queued'));
+await createFolders(ipFilesDir).catch((err) => logger.warn({ err }, 'IP files folder not created'));
 await resetStuckGeoDownloads(pool).catch((err) => logger.error({ err }, 'geo reset failed'));
 await hourly();
 await heartbeat();
@@ -223,6 +252,7 @@ const timers = [
   setInterval(() => void integrationTick(), 10_000),
   setInterval(() => void rulesTick(), 60_000),
   setInterval(() => void geoTick(true), 5000),
+  setInterval(() => void ipFilesTick(), 15_000),
   setInterval(() => void hourly(), 3_600_000),
   setInterval(() => void heartbeat(), 30_000),
 ];

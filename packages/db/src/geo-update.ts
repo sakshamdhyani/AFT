@@ -1,6 +1,15 @@
 import type pg from 'pg';
 import { decryptText } from '@aft/config';
-import { downloadGeoDb, GEO_DB_BY_CODE, GEO_DBS, type GeoDbDef } from '@aft/geo';
+import {
+  downloadGeoDb,
+  dropOldCopies,
+  FOLDER_DBS,
+  folderFile,
+  GEO_DB_BY_CODE,
+  GEO_DBS,
+  installFromFolder,
+  type GeoDbDef,
+} from '@aft/geo';
 
 /** Geo DB rows for every database in the registry; keeps what the user set (key, files, status). */
 export async function seedGeoDbs(pool: pg.Pool | pg.PoolClient): Promise<void> {
@@ -27,7 +36,7 @@ const DAY = 86_400_000;
 
 /** Whether the worker should download this database now (docs/build/07 §5.4). */
 export function geoUpdateDue(def: GeoDbDef, row: GeoRow, now: Date): boolean {
-  if (row.status === 'downloading' || def.source === 'upload') return false;
+  if (row.status === 'downloading' || def.source === 'upload' || def.source === 'folder') return false;
   if (row.update_requested_at) return true;
   if (def.source === 'ip2location' && !row.license_key) return false;
   // After a failure, wait 6 hours before trying again on our own.
@@ -89,6 +98,58 @@ export async function runGeoUpdates(
       );
       failed.push({ code: row.code, error });
     }
+  }
+  return { updated, failed };
+}
+
+/** Folder files that failed, by code: tried again when the file, its .crc or its permissions change. */
+const refused = new Map<string, string>();
+
+/**
+ * Installs new or changed files from the IP files folder. Routers switch to the copy through the
+ * config epoch. A bad file leaves the installed one in use, and a deleted one too.
+ */
+export async function syncIpFiles(
+  pool: pg.Pool,
+  opts: { dataDir: string; filesDir: string; now?: number },
+): Promise<{ updated: string[]; failed: { code: string; error: string }[] }> {
+  const updated: string[] = [];
+  const failed: { code: string; error: string }[] = [];
+  const rows = await pool.query<{ code: string; version: string | null; file_path: string | null }>(
+    'select code, version, file_path from geo_dbs where code = any($1::text[])',
+    [FOLDER_DBS.map((d) => d.code)],
+  );
+  const installed = new Map(rows.rows.map((r) => [r.code, r.file_path ? r.version : null]));
+  for (const def of FOLDER_DBS) {
+    const file = await folderFile(opts.filesDir, def, opts.now);
+    if (!file?.settled || !installed.has(def.code) || installed.get(def.code) === file.version) continue;
+    if (refused.get(def.code) === file.stamp) continue;
+    let res;
+    try {
+      res = await installFromFolder(def, file, opts);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      await pool.query(
+        `update geo_dbs set status = 'error', error = $2, checked_at = now() where code = $1`,
+        [def.code, error],
+      );
+      await pool.query(
+        `insert into notifications (user_id, level, title, body, link)
+         values (null, 'error', $1, $2, '/settings/geo_dbs')`,
+        [`IP file not used: ${def.name}`, error],
+      );
+      refused.set(def.code, file.stamp);
+      failed.push({ code: def.code, error });
+      continue;
+    }
+    await pool.query(
+      `update geo_dbs set status = 'ok', error = null, file_path = $2, version = $3, file_size = $4,
+              updated_at = now(), checked_at = now() where code = $1`,
+      [def.code, res.file, res.version, res.size],
+    );
+    refused.delete(def.code);
+    await dropOldCopies(opts.dataDir, def).catch(() => undefined);
+    updated.push(def.code);
   }
   return { updated, failed };
 }

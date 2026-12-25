@@ -5,15 +5,30 @@ import { Reader } from 'mmdb-lib';
 import { IP2Location } from 'ip2location-nodejs';
 import { IP2Proxy } from 'ip2proxy-nodejs';
 import {
+  openDbca,
+  openGdbc,
+  openGeoLiteCity,
+  openIp2Location,
+  openSypex,
+  parseIp,
+  type IpFile,
+  type Match,
+} from './ip-files.js';
+import { Lru } from './lru.js';
+import {
   DEFAULT_FIELD_SOURCES,
   GEO_DB_BY_CODE,
   GEO_DBS,
   GEO_FIELDS,
   type FieldSources,
   type GeoDbDef,
+  type GeoDbField,
   type GeoField,
   type GeoReaderKind,
 } from './registry.js';
+
+/** Details whose database is saved with each click. */
+export type GeoSources = Partial<Record<'country' | 'isp' | 'asn' | 'operator' | 'bot', string>>;
 
 export interface GeoInfo {
   country: string;
@@ -25,6 +40,10 @@ export interface GeoInfo {
   connectionType: string;
   /** null when no proxy database answered. */
   proxy: boolean | null;
+  /** Code of the database that gave each detail; region and city normally follow the country. */
+  from: GeoSources;
+  /** The IP is in one of the installed bot files. */
+  bot: boolean;
 }
 
 const EMPTY: GeoInfo = {
@@ -36,10 +55,12 @@ const EMPTY: GeoInfo = {
   operator: '',
   connectionType: '',
   proxy: null,
+  from: {},
+  bot: false,
 };
 
 /** One field set as a reader answers it (fields it does not have are left out). */
-export type GeoAnswer = Partial<Record<GeoField, string | number | boolean | null>>;
+export type GeoAnswer = Partial<Record<GeoDbField, string | number | boolean | null>>;
 
 export interface GeoReader {
   readonly kind: GeoReaderKind;
@@ -159,7 +180,70 @@ class Ip2ProxyReader implements GeoReader {
   }
 }
 
+/** Codes that are not a country: anonymous proxy, satellite, Europe, Asia/Pacific, unknown. */
+const NOT_A_COUNTRY = new Set(['AP', 'EU', 'XX', 'ZZ']);
+
+/** Files searched by ip-files.ts, answered in AFT's field names. */
+class IpFileReader implements GeoReader {
+  constructor(
+    readonly kind: GeoReaderKind,
+    private readonly file: IpFile,
+    private readonly toAnswer: (m: Match) => GeoAnswer,
+  ) {}
+  lookup(ip: string): GeoAnswer {
+    const parsed = parseIp(ip);
+    const m = parsed && this.file.lookup(parsed);
+    return m?.found ? this.toAnswer(m) : {};
+  }
+  close(): void {
+    this.file.close();
+  }
+}
+
+function placeAnswer(m: Match): GeoAnswer {
+  const out: GeoAnswer = {};
+  const country = m.country?.toUpperCase() ?? '';
+  if (/^[A-Z]{2}$/.test(country) && !NOT_A_COUNTRY.has(country)) out.country = country;
+  if (m.region) out.region = m.region;
+  if (m.city) out.city = m.city;
+  if (m.isp) out.isp = m.isp;
+  return out;
+}
+const botAnswer = (): GeoAnswer => ({ bot: true });
+
 export function openReader(kind: GeoReaderKind, file: string): GeoReader {
+  switch (kind) {
+    case 'gdbc':
+      return new IpFileReader(
+        kind,
+        openGdbc(file, (r) => ({ ...r })),
+        placeAnswer,
+      );
+    case 'gdbc_bots':
+      return new IpFileReader(
+        kind,
+        openGdbc(file, () => ({})),
+        botAnswer,
+      );
+    case 'dbca_bots':
+      return new IpFileReader(
+        kind,
+        openDbca(file, () => ({})),
+        botAnswer,
+      );
+    case 'dbca_carriers':
+      return new IpFileReader(
+        kind,
+        openDbca(file, (carrier) => ({ carrier })),
+        (m) => (m.carrier ? { operator: m.carrier } : {}),
+      );
+    case 'ip2location_db3':
+      return new IpFileReader(kind, openIp2Location(file), placeAnswer);
+    case 'sypex':
+      return new IpFileReader(kind, openSypex(file), placeAnswer);
+    case 'geolite_city':
+      return new IpFileReader(kind, openGeoLiteCity(file), placeAnswer);
+  }
   if (kind === 'mmdb') return new MmdbReader(file);
   if (kind === 'ip2location') return new Ip2LocationReader(file);
   return new Ip2ProxyReader(file);
@@ -185,13 +269,16 @@ export interface GeoDbEntry {
 
 /**
  * Geo lookups across the installed databases (docs/build/07 §5). Each field is answered by the
- * database chosen for it in Settings (`geo.field_sources`); when that one is not installed, the
- * first installed database that has the field answers instead. `sync()` swaps readers when a
+ * database chosen for it in Settings (`geo.field_sources`); when that one is not installed or does
+ * not know the IP, the other installed databases are asked in registry order. Region and city come
+ * from the database that gave the country, so they always belong together. `sync()` swaps readers when a
  * new file is installed and closes the old ones 30 s later, so lookups in flight finish.
  */
 export class GeoDb {
   private readers = new Map<string, { file: string; reader: GeoReader }>();
   private sources: FieldSources = { ...DEFAULT_FIELD_SOURCES };
+  /** Answers for recent IPs; dropped whenever files or sources change. */
+  private cache = new Lru<GeoInfo>(20_000);
   /** code → error opening its file */
   readonly errors = new Map<string, string>();
 
@@ -215,6 +302,7 @@ export class GeoDb {
   /** Brings the open readers in line with the installed files; returns the codes that changed. */
   sync(entries: GeoDbEntry[], sources?: FieldSources | null): string[] {
     if (sources) this.sources = { ...DEFAULT_FIELD_SOURCES, ...sources };
+    this.cache = new Lru(20_000);
     const changed: string[] = [];
     const wanted = new Map(entries.filter((e) => e.file_path).map((e) => [e.code, e.file_path!]));
     for (const [code, cur] of this.readers) {
@@ -251,48 +339,81 @@ export class GeoDb {
 
   /** Back-compat summary used by the router's start-up warning. */
   get loaded(): { city: boolean; asn: boolean } {
-    return { city: !!this.readerFor('country'), asn: !!this.readerFor('asn') };
+    return { city: this.candidates('country').length > 0, asn: this.candidates('asn').length > 0 };
   }
 
-  private readerFor(field: GeoField): { code: string; reader: GeoReader } | null {
+  /** Installed databases that hold a field: the chosen one first, then the rest in registry order. */
+  private candidates(field: GeoField): string[] {
     const chosen = this.sources[field];
-    if (chosen === null) return null; // turned off in Settings
-    if (chosen && this.readers.has(chosen)) return { code: chosen, reader: this.readers.get(chosen)!.reader };
-    for (const def of GEO_DBS) {
-      if (def.fields.includes(field) && this.readers.has(def.code))
-        return { code: def.code, reader: this.readers.get(def.code)!.reader };
-    }
-    return null;
+    if (chosen === null) return []; // turned off in Settings
+    const rest = GEO_DBS.filter((d) => d.code !== chosen && d.fields.includes(field)).map((d) => d.code);
+    return [...(chosen ? [chosen] : []), ...rest].filter((c) => this.readers.has(c));
   }
 
   lookup(ip: string): GeoInfo {
     if (!isIP(ip) || !this.readers.size) return EMPTY;
+    let info = this.cache.get(ip);
+    if (!info) {
+      info = this.search(ip);
+      this.cache.set(ip, info);
+    }
+    return info;
+  }
+
+  private search(ip: string): GeoInfo {
     const answers = new Map<string, GeoAnswer>();
-    const ask = (field: GeoField) => {
-      const r = this.readerFor(field);
-      if (!r) return undefined;
-      let a = answers.get(r.code);
+    const ask = (code: string): GeoAnswer => {
+      let a = answers.get(code);
       if (!a) {
         try {
-          a = r.reader.lookup(ip);
+          a = this.readers.get(code)!.reader.lookup(ip);
         } catch {
           a = {};
         }
-        answers.set(r.code, a);
+        answers.set(code, a);
       }
-      return a[field];
+      return a;
     };
-    const asn = ask('asn');
-    const proxy = ask('proxy');
+    const first = (field: GeoField) => {
+      for (const code of this.candidates(field)) {
+        const v = ask(code)[field];
+        if (v !== undefined && v !== null && v !== '') return { code, v };
+      }
+      return null;
+    };
+    const country = first('country');
+    const place = (field: 'region' | 'city') =>
+      String(
+        (country && this.sources[field] === this.sources.country
+          ? ask(country.code)[field]
+          : first(field)?.v) ?? '',
+      );
+    const isp = first('isp');
+    const asnHit = first('asn');
+    const asn = asnHit?.v;
+    const operator = first('operator');
+    const bot = GEO_DBS.find(
+      (d) => d.fields.includes('bot') && this.readers.has(d.code) && ask(d.code).bot === true,
+    );
+    const from: GeoSources = {};
+    if (country) from.country = country.code;
+    if (isp) from.isp = isp.code;
+    if (asnHit) from.asn = asnHit.code;
+    if (operator) from.operator = operator.code;
+    if (bot) from.bot = bot.code;
+    const proxy = first('proxy')?.v;
     return {
-      country: String(ask('country') ?? '').toUpperCase(),
-      region: String(ask('region') ?? ''),
-      city: String(ask('city') ?? ''),
-      isp: String(ask('isp') ?? ''),
+      country: String(country?.v ?? '').toUpperCase(),
+      region: place('region'),
+      city: place('city'),
+      isp: String(isp?.v ?? ''),
       asn: typeof asn === 'number' ? asn : null,
-      operator: String(ask('operator') ?? ''),
-      connectionType: String(ask('connection_type') ?? ''),
+      operator: String(operator?.v ?? ''),
+      // Without a database for it: an IP of a mobile operator is a mobile data connection.
+      connectionType: String(first('connection_type')?.v ?? (operator ? 'cellular' : '')),
       proxy: typeof proxy === 'boolean' ? proxy : null,
+      from,
+      bot: !!bot,
     };
   }
 

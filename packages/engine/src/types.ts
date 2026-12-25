@@ -152,6 +152,8 @@ export interface Enrichment {
   isIpv6: boolean;
   isBot: boolean;
   botReason: string | null;
+  /** Code of the geo database that gave each detail. */
+  geoSources?: Partial<Record<string, string>> | null;
 }
 
 /** Click row (docs/build/02 §6.1) as the router emits it. */
@@ -194,6 +196,7 @@ export interface ClickRecord {
   params: Record<string, string>;
   is_bot: boolean;
   bot_reason: string | null;
+  geo_sources?: Partial<Record<string, string>> | null;
   is_proxy: boolean;
   is_unique_campaign: boolean;
   is_unique_flow: boolean;

@@ -17,6 +17,7 @@ import {
   type ReportScope,
 } from '@aft/db';
 import { subidTime } from '@aft/engine';
+import { GEO_DB_BY_CODE } from '@aft/geo';
 import {
   DIM_OPS,
   DIMENSIONS,
@@ -32,6 +33,13 @@ import { requireAuth, requireUser } from '../auth/plugin.js';
 import { loadRegistry } from '../grid/registry.js';
 import { scopeSql } from '../grid/scope-sql.js';
 import { idParam, okOut } from './schemas.js';
+
+/** What the clicks log shows for a code in clicks.geo_sources: the file's name for the user's own files. */
+function geoSourceName(code: string | undefined): string {
+  if (!code) return '';
+  const db = GEO_DB_BY_CODE.get(code);
+  return db?.folderPath?.split('/').at(-1) ?? db?.name ?? code;
+}
 
 /**
  * Reports (docs/build/06 §3–§7): report builder, dashboard, clicks and conversions logs,
@@ -266,7 +274,7 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
         where.push(`(c.created_at, c.subid) < ($${params.length - 1}::timestamptz, $${params.length})`);
       }
       const rows = await (deps.reportPool ?? deps.pool).query(
-        `select c.subid, c.created_at, host(c.ip) as ip, c.country, c.region, c.city, c.isp, c.operator, c.connection_type,
+        `select c.subid, c.created_at, host(c.ip) as ip, c.country, c.region, c.city, c.isp, c.asn, c.operator, c.connection_type, c.geo_sources,
                 c.campaign_id::text, cp.name as campaign, c.flow_id::text, fl.name as flow,
                 c.landing_id::text, l.name as landing, c.offer_id::text, o.name as offer,
                 c.source_id::text, ts.name as source, c.affiliate_network_id::text, an.name as affiliate_network,
@@ -287,7 +295,17 @@ export const reportRoutes: FastifyPluginAsync<{ deps: AppDeps }> = async (app, {
         params,
       );
       const more = rows.rows.length > b.per_page;
-      const items = rows.rows.slice(0, b.per_page);
+      const items = rows.rows.slice(0, b.per_page).map(({ geo_sources, ...c }) => {
+        const from = (geo_sources ?? {}) as Record<string, string | undefined>;
+        return {
+          ...c,
+          geo_source: geoSourceName(from.country),
+          isp_source: geoSourceName(from.isp),
+          asn_source: geoSourceName(from.asn),
+          operator_source: geoSourceName(from.operator),
+          bot_source: geoSourceName(from.bot),
+        };
+      });
       const last = items.at(-1);
       return {
         items,

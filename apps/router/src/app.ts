@@ -25,6 +25,7 @@ import type { RouterConfig, DomainCfg } from './config.js';
 import { clickInput, clientIp, enrich } from './enrich.js';
 import { injectBase, safeFetch, type FetchedPage } from './safe-fetch.js';
 import { simulate, verifySimulate, type SimulateRequest } from './simulate.js';
+import { testVisitor, type TestVisitorRequest } from './test-visitor.js';
 import { TRACKING_SCRIPT } from './tracking-script.js';
 import type { RouterEvent } from './spill.js';
 
@@ -624,14 +625,29 @@ export async function buildRouter(opts: RouterOptions): Promise<FastifyInstance>
   }
 
   app.get('/', handle);
-  // Maintenance → Simulate traffic, called by the local api only.
-  app.post('/_aft/simulate', async (req, reply) => {
+  /** Body of a request signed by the local api, or null when it came from anyone else. */
+  const fromLocalApi = (req: FastifyRequest): unknown => {
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
     const sig = String(req.headers['x-aft-signature'] ?? '');
-    if (!local || req.headers['x-forwarded-for'] || !verifySimulate(e.secret, raw, sig))
-      return notFound(reply);
-    const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as SimulateRequest;
+    if (!local || req.headers['x-forwarded-for'] || !verifySimulate(e.secret, raw, sig)) return null;
+    return typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  };
+  // Ask Chrome for the device model and exact OS version, which its user agent hides. Browsers send them
+  // from the next request on; Critical-CH would bring them at once but repeats the click.
+  app.addHook('onRequest', async (_req, reply) => {
+    reply.header('accept-ch', 'Sec-CH-UA-Model, Sec-CH-UA-Platform-Version');
+  });
+  // Settings → Geo DBs → Test IP.
+  app.post('/_aft/test-visitor', async (req, reply) => {
+    const body = fromLocalApi(req) as TestVisitorRequest | null;
+    if (!body) return notFound(reply);
+    return reply.header('cache-control', 'no-store').send(testVisitor(e.config, e.geo ?? null, body));
+  });
+  // Maintenance → Simulate traffic.
+  app.post('/_aft/simulate', async (req, reply) => {
+    const body = fromLocalApi(req) as SimulateRequest | null;
+    if (!body) return notFound(reply);
     const r = await simulate(e.config, e.geo ?? null, e.secret, body);
     return r ? reply.send(r) : reply.status(404).send({ error: 'campaign not found' });
   });
