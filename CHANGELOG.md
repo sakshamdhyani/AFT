@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.4 (2026-12-25)
 
 ### Added
 
@@ -10,14 +10,11 @@
   `bots/user_bot1.gdbc`. New files are checked and used without a restart. AFT keeps its own copy, so they
   take twice their size on disk.
 - Clicks from IPs in the bot files are marked as bots (reason `ip_file`). Settings, Bot lists turns it off.
-
 - Clicks log: VPN/proxy and ASN columns, and the file or database each detail came from ("Location from",
   "ISP from", "ASN from", "Operator from"). "Is bot" names the bot file that matched. Clicks from before
   this version have no file names.
-
 - Settings, Geo DBs, Test IP shows everything a click from an IP would be saved with, the file each detail
   came from, and what every installed file says. Nothing is saved.
-
 - Connection type is `cellular` when the IP belongs to a mobile operator, also without a database for it.
 - Device model: the exact iPhone or iPad code from the Facebook and Instagram apps, and the model of Android
   phones on Chrome from a visitor's second request on. Chrome's placeholder `K` is no longer saved.
